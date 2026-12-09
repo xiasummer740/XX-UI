@@ -65,6 +65,12 @@ func (j *XrayTrafficJob) Run() {
 		logger.Warning("get clients last online failed:", err)
 		lastOnlineMap = make(map[string]int64)
 	}
+	// 近 24 小时流量（按小时桶求和），前端在客户端行里显示成「近24h」
+	traffic24hMap, err := j.inboundService.GetClientsTraffic24h()
+	if err != nil {
+		logger.Warning("get clients traffic 24h failed:", err)
+		traffic24hMap = make(map[string]int64)
+	}
 
 	// Broadcast traffic update (deltas and online stats) via WebSocket
 	trafficUpdate := map[string]any{
@@ -72,6 +78,7 @@ func (j *XrayTrafficJob) Run() {
 		"clientTraffics": clientTraffics,
 		"onlineClients":  onlineClients,
 		"lastOnlineMap":  lastOnlineMap,
+		"traffic24hMap":  traffic24hMap,
 	}
 	websocket.BroadcastTraffic(trafficUpdate)
 

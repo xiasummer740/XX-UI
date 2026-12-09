@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-09T14:08:24.293Z",
+  "at": "2026-12-09T14:33:57.827Z",
   "plan": "XX-UI · 在线列常显上次在线时间（免悬停）",
   "engine": "playwright",
-  "durationSec": 10.5,
-  "passed": 25,
+  "durationSec": 10.2,
+  "passed": 28,
   "failed": 0,
   "steps": [
     {
@@ -46,28 +46,30 @@
     {
       "name": "第9步 取值",
       "ok": true,
-      "detail": "1"
+      "detail": "\"COL_OK\""
     },
     {
       "name": "第10步 取值",
       "ok": true,
-      "detail": "[\"11-29 16:09\"]"
+      "detail": "[\"tg888001\",\"0 B   ∞\",\"0 B\",\"∞\",\"-\",\"0 B\",\"2 台\",\"不限速\",\"受限\"]"
     },
     {
-      "name": "第11步 等 .last-online-short 出现",
-      "ok": true
+      "name": "第11步 取值",
+      "ok": true,
+      "detail": "0"
     },
     {
       "name": "第12步 取值",
       "ok": true,
-      "detail": "true"
+      "detail": "1"
     },
     {
-      "name": "第13步 断言出现「11-29 16:09」",
-      "ok": true
+      "name": "第13步 取值",
+      "ok": true,
+      "detail": "[\"11-29 16:09\"]"
     },
     {
-      "name": "第14步 入站页体检（等页面稳定）",
+      "name": "第14步 等 .last-online-short 出现",
       "ok": true
     },
     {
@@ -76,53 +78,64 @@
       "detail": "true"
     },
     {
-      "name": "第16步 等待 600ms",
+      "name": "第16步 断言出现「11-29 16:09」",
       "ok": true
     },
     {
-      "name": "第17步 截图 01-online-column.png",
+      "name": "第17步 入站页体检（等页面稳定）",
       "ok": true
     },
     {
       "name": "第18步 取值",
       "ok": true,
-      "detail": "\"ALL_OK\""
+      "detail": "true"
     },
     {
-      "name": "第19步 取值",
-      "ok": true,
-      "detail": "\"CLICKED\""
+      "name": "第19步 等待 600ms",
+      "ok": true
     },
     {
-      "name": "第20步 等待 1200ms",
+      "name": "第20步 截图 01-online-column.png",
       "ok": true
     },
     {
       "name": "第21步 取值",
       "ok": true,
-      "detail": "[\"入站体检\"]"
+      "detail": "\"ALL_OK\""
     },
     {
-      "name": "第22步 断言出现「入站体检」",
+      "name": "第22步 取值",
+      "ok": true,
+      "detail": "\"CLICKED\""
+    },
+    {
+      "name": "第23步 等待 1200ms",
       "ok": true
     },
     {
-      "name": "第23步 取值",
+      "name": "第24步 取值",
+      "ok": true,
+      "detail": "[\"入站体检\"]"
+    },
+    {
+      "name": "第25步 断言出现「入站体检」",
+      "ok": true
+    },
+    {
+      "name": "第26步 取值",
       "ok": true,
       "detail": "\"CLOSED\""
     },
     {
-      "name": "第24步 等待 600ms",
+      "name": "第27步 等待 600ms",
       "ok": true
     },
     {
-      "name": "第25步 截图 02-inbounds-toolbar.png",
+      "name": "第28步 截图 02-inbounds-toolbar.png",
       "ok": true
     }
   ],
   "consoleErrors": [
-    "Failed to load resource: the server responded with a status of 404 (Not Found)",
-    "页面异常: Could not establish connection. Receiving end does not exist.",
-    "页面异常: Could not establish connection. Receiving end does not exist."
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
   ]
 }

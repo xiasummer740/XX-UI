@@ -122,6 +122,17 @@ type TrafficHistory struct {
 	CreatedAt   int64  `json:"createdAt"`
 }
 
+// ClientTrafficHourly 按小时桶累计每个客户端的流量增量，用来回答「最近 24 小时用了多少」。
+// client_traffics 只存累计总量（一重置就归零），TrafficHistory 只在重置那一刻落快照，
+// 两者都算不出滑动窗口用量，所以单独按小时累加。
+type ClientTrafficHourly struct {
+	Id        int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	Email     string `json:"email" gorm:"uniqueIndex:idx_cth_email_hour,priority:1"`
+	HourStart int64  `json:"hourStart" gorm:"uniqueIndex:idx_cth_email_hour,priority:2;index:idx_cth_hour"`
+	Up        int64  `json:"up"`
+	Down      int64  `json:"down"`
+}
+
 // GenXrayInboundConfig generates an Xray inbound configuration from the Inbound model.
 func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 	listen := i.Listen

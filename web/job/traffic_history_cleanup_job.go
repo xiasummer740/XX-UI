@@ -22,15 +22,24 @@ func NewTrafficHistoryCleanupJob() *TrafficHistoryCleanupJob {
 	return &TrafficHistoryCleanupJob{}
 }
 
+// clientTrafficHourlyRetention 是小时桶的保留时长。
+// 面板只查最近 24 小时，留 8 天足够人工回溯核对，再多只是白占库。
+const clientTrafficHourlyRetention = 8 * 24 * time.Hour
+
 // Run deletes history rows older than the retention window.
 func (j *TrafficHistoryCleanupJob) Run() {
 	cutoff := time.Now().Add(-trafficHistoryRetention).UnixMilli()
 	deleted, err := j.inboundService.PruneTrafficHistory(cutoff)
 	if err != nil {
 		logger.Warning("Failed to prune traffic history:", err)
-		return
-	}
-	if deleted > 0 {
+	} else if deleted > 0 {
 		logger.Infof("Pruned %d traffic history rows older than %s", deleted, trafficHistoryRetention)
+	}
+
+	hourlyCutoff := time.Now().Add(-clientTrafficHourlyRetention).UnixMilli()
+	if n, err := j.inboundService.PruneClientTrafficHourly(hourlyCutoff); err != nil {
+		logger.Warning("Failed to prune hourly client traffic buckets:", err)
+	} else if n > 0 {
+		logger.Infof("Pruned %d hourly client traffic buckets older than %s", n, clientTrafficHourlyRetention)
 	}
 }

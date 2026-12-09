@@ -98,6 +98,16 @@
     </a-space>
   </a-space>
 </template>
+<template slot="traffic24h" slot-scope="text, client">
+  <!-- 最近 24 小时流量：客户端挂着没在用只会涨几十 KB，真在用是几十上百 MB，看这个比看「在线」准 -->
+  <a-tooltip :overlay-class-name="themeSwitcher.currentTheme">
+    <template slot="title">近 24 小时流量（上行+下行）</template>
+    <span v-if="traffic24h(client.email) > 0" style="white-space:nowrap">
+      [[ SizeFormatter.sizeFormat(traffic24h(client.email)) ]]
+    </span>
+    <span v-else style="opacity:0.4">-</span>
+  </a-tooltip>
+</template>
 <template slot="traffic" slot-scope="text, client">
   <a-popover :overlay-class-name="themeSwitcher.currentTheme">
     <template slot="content" v-if="client.email">

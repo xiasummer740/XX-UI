@@ -2034,6 +2034,7 @@ function subLinkToken(subId) {
     { title: '{{ i18n "online" }}', width: 78, scopedSlots: { customRender: 'online' } },
     { title: '{{ i18n "pages.inbounds.client" }}', width: 80, scopedSlots: { customRender: 'client' } },
     { title: '{{ i18n "pages.inbounds.traffic" }}', width: 80, align: 'center', scopedSlots: { customRender: 'traffic' } },
+    { title: '近24h', width: 62, align: 'center', scopedSlots: { customRender: 'traffic24h' } },
     { title: '{{ i18n "pages.inbounds.allTimeTraffic" }}', width: 60, align: 'center', scopedSlots: { customRender: 'allTime' } },
     {
         // 客户端行直接显示每用户 IP 限制，免去点开编辑才能看到
@@ -2092,6 +2093,7 @@ function subLinkToken(subId) {
       clientCount: [],
       onlineClients: [],
       lastOnlineMap: {},
+      traffic24hMap: {},
       clientIpFamilyMap: {},
       isRefreshEnabled: localStorage.getItem("isRefreshEnabled") === "true" ? true : false,
       refreshing: false,
@@ -2407,6 +2409,7 @@ function subLinkToken(subId) {
         this.refreshing = false;
         Promise.all([
           this.getLastOnlineMap().catch(() => {}),
+          this.getTraffic24hMap().catch(() => {}),
           this.getClientIpFamilyMap().catch(() => {}),
           this.getOnlineUsers().catch(() => {}),
         ]);
@@ -2422,6 +2425,16 @@ function subLinkToken(subId) {
         const msg = await HttpUtil.post('/panel/api/inbounds/lastOnline');
         if (!msg.success || !msg.obj) return;
         this.lastOnlineMap = msg.obj || {}
+      },
+      async getTraffic24hMap() {
+        const msg = await HttpUtil.post('/panel/api/inbounds/traffic24h');
+        if (!msg.success || !msg.obj) return;
+        this.traffic24hMap = msg.obj || {}
+      },
+      // 某客户端最近 24 小时流量（字节），没有记录按 0 处理
+      traffic24h(email) {
+        const v = this.traffic24hMap && this.traffic24hMap[email];
+        return typeof v === 'number' && v > 0 ? v : 0;
       },
       async getClientIpFamilyMap() {
         const msg = await HttpUtil.post('/panel/api/inbounds/clientIpFamily');
@@ -5767,6 +5780,11 @@ function subLinkToken(subId) {
           // Replace entirely (server sends the full map) to avoid unbounded growth from deleted clients
           if (payload && payload.lastOnlineMap && typeof payload.lastOnlineMap === 'object') {
             this.lastOnlineMap = payload.lastOnlineMap;
+          }
+
+          // Update 24h traffic map in real-time (also full-map replacement)
+          if (payload && payload.traffic24hMap && typeof payload.traffic24hMap === 'object') {
+            this.traffic24hMap = payload.traffic24hMap;
           }
         });
 

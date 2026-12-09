@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // InboundService provides business logic for managing Xray inbound configurations.
@@ -1599,6 +1600,9 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 	}
 
 	onlineClients := make([]string, 0)
+	// 本轮增量按小时累计，供「近 24 小时流量」使用（整点对齐的桶）
+	hourStart := time.Now().Truncate(time.Hour).UnixMilli()
+	hourlyRows := make([]*model.ClientTrafficHourly, 0, len(traffics))
 
 	emails := make([]string, 0, len(traffics))
 	for _, traffic := range traffics {
@@ -1631,6 +1635,12 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 				if traffics[traffic_index].Up+traffics[traffic_index].Down > 0 {
 					onlineClients = append(onlineClients, traffics[traffic_index].Email)
 					dbClientTraffics[dbTraffic_index].LastOnline = time.Now().UnixMilli()
+					hourlyRows = append(hourlyRows, &model.ClientTrafficHourly{
+						Email:     traffics[traffic_index].Email,
+						HourStart: hourStart,
+						Up:        traffics[traffic_index].Up,
+						Down:      traffics[traffic_index].Down,
+					})
 				}
 				break
 			}
@@ -1640,6 +1650,18 @@ func (s *InboundService) addClientTraffic(tx *gorm.DB, traffics []*xray.ClientTr
 	// Set onlineUsers (p is nil while xray is restarting)
 	if p != nil {
 		p.SetOnlineClients(onlineClients)
+	}
+
+	// 按 (email, 小时) 累加而不是覆盖：同一小时里跑了很多轮，要一路加下去。
+	// 失败只告警不回滚 —— 主流量已经累加成功，xray 侧计数器也已清零，
+	// 为了小时桶把整批流量回滚会真的丢量。
+	if len(hourlyRows) > 0 {
+		if hourlyErr := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "email"}, {Name: "hour_start"}},
+			DoUpdates: clause.Assignments(map[string]any{"up": gorm.Expr("`up` + `excluded`.`up`"), "down": gorm.Expr("`down` + `excluded`.`down`")}),
+		}).Create(&hourlyRows).Error; hourlyErr != nil {
+			logger.Warning("accumulate hourly client traffic failed:", hourlyErr)
+		}
 	}
 
 	// Returning the error keeps the transaction from committing a partially
@@ -3151,6 +3173,36 @@ func (s *InboundService) GetClientsLastOnline() (map[string]int64, error) {
 		result[r.Email] = r.LastOnline
 	}
 	return result, nil
+}
+
+// GetClientsTraffic24h 返回每个客户端最近 24 小时的流量合计（上行+下行，字节）。
+// 桶按整点对齐，所以窗口是「含当前小时在内的最近 24 个桶」，
+// 与「精确到秒的滚动 24 小时」最多差不到 1 小时，面板只用来分辨「客户端挂着还是真在用」，够用。
+func (s *InboundService) GetClientsTraffic24h() (map[string]int64, error) {
+	cutoff := time.Now().Add(-24 * time.Hour).Truncate(time.Hour).UnixMilli()
+	var rows []struct {
+		Email string
+		Total int64
+	}
+	err := database.GetDB().Model(&model.ClientTrafficHourly{}).
+		Select("email, SUM(up + down) AS total").
+		Where("hour_start > ?", cutoff).
+		Group("email").
+		Scan(&rows).Error
+	if err != nil && err != gorm.ErrRecordNotFound {
+		return nil, err
+	}
+	result := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		result[r.Email] = r.Total
+	}
+	return result, nil
+}
+
+// PruneClientTrafficHourly 删除 hour_start 早于 cutoff（毫秒时间戳）的小时桶。
+func (s *InboundService) PruneClientTrafficHourly(cutoff int64) (int64, error) {
+	res := database.GetDB().Where("hour_start < ?", cutoff).Delete(&model.ClientTrafficHourly{})
+	return res.RowsAffected, res.Error
 }
 
 func (s *InboundService) FilterAndSortClientEmails(emails []string) ([]string, []string, error) {

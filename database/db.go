@@ -43,6 +43,7 @@ func initModels() error {
 		&model.CustomGeoResource{},
 		&model.RemoteServer{},
 		&model.TrafficHistory{},
+		&model.ClientTrafficHourly{},
 		&model.Order{},
 		&model.ShopNotice{},
 		&model.LatencySample{},

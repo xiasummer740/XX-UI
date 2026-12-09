@@ -80,3 +80,4 @@ dsh-send.mjs
 tmp_preview/
 # 例外：.deploy 下的运维脚本要入库（上游 *.ps1 是全忽略）
 !.deploy/*.ps1
+.deploy/x-ui-linux-amd64*

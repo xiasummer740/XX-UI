@@ -60,6 +60,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/generateProtocol", a.generateProtocol)
 	g.POST("/onlines", a.onlines)
 	g.POST("/lastOnline", a.lastOnline)
+	g.POST("/traffic24h", a.traffic24h)
 	g.POST("/clientIpFamily", a.clientIpFamily)
 	g.POST("/updateClientTraffic/:email", a.updateClientTraffic)
 	g.POST("/:id/delClientByEmail/:email", a.delInboundClientByEmail)
@@ -964,6 +965,13 @@ func (a *InboundController) getTrafficHistory(c *gin.Context) {
 // lastOnline retrieves the last online timestamps for clients.
 func (a *InboundController) lastOnline(c *gin.Context) {
 	data, err := a.inboundService.GetClientsLastOnline()
+	jsonObj(c, data, err)
+}
+
+// traffic24h 返回每个客户端最近 24 小时的流量合计（字节，上行+下行）。
+// 数据来自按小时累计的 client_traffic_hourly 表，面板在客户端行里显示成「近24h」。
+func (a *InboundController) traffic24h(c *gin.Context) {
+	data, err := a.inboundService.GetClientsTraffic24h()
 	jsonObj(c, data, err)
 }
 

@@ -99,8 +99,8 @@ ssh -i C:/Users/Administrator/.ssh/dmit_vps.pem -p 12222 root@192.168.100.1 \
 |---|---|
 | 「这 13 条里 X/Y/Z 是废的」（#32） | 逐条 `ufw delete allow <spec>`，删完立刻 `systemctl is-active x-ui` + 端口探活 + `ufw status` 复查 |
 | 「某用户改成 N 台」 | **只改 client 的 `limitIp`**；**绝不动入站「设备限制」**（#39 的坑） |
-| 「加个按钮」（#34）/「IP限制列不要了」 | 前者：`inbounds.html` 顶部加入口调 `firewallCleanupPlan`→`Apply`；后者：回滚 `.snapshot/20261204-022715/` 重部署 |
 
+**近24h 列（12-09b 上线）**：客户行「流量」与「累计总流量」之间，数据源新表 `client_traffic_hourlies`（`email+hour_start` 唯一，traffic job 每 10 秒累加本轮增量，保留 8 天），接口 `POST /dmus/panel/api/inbounds/traffic24h`，口径 = 含当前小时在内的最近 24 个整点桶。**两个必知坑**：① 新库没有历史桶，上线头 24 小时该列偏小甚至全 `-`，不是 bug；② 「重置流量」只清 `client_traffics.up/down`、不清小时桶，所以重置后「近24h」会大于「流量」列当期值 —— 口径选择，别当数据错。
 **下一个性价比最高的活：配额** —— `totalGB=0` 只有 6 个：443 `家里专用443`(95.1G)、2087 `user-01`、8444 `公司用`/`手机自用`/`261230`(1.1G·有到期)、38185 `专用`；前 5 个自用，设配额 = 把自己断网，只有 `261230` 像客户 → 等老板确认归属。真限速须 `tc`/`nftables`（3x-ui 无此能力）。
 
 **编译部署（原样可粘，约 107 秒）**：
