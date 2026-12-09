@@ -3,7 +3,7 @@
 # 2026-12-09 本机一次性实测记录（测试 exe 已删，不可复跑，非可复验事实）：
 #   - Start-Process（含 -WindowStyle Hidden / -RedirectStandard*）→ 仍弹黑框
 #   - wscript + VBS(sh.Run ... ,0,False)                        → 进程即刻退出，退出码/日志未留存
-#   - -H windowsgui 链接的产物                                   → 同样即刻退出，机制未核实（疑与控制台句柄有关）
+#   - -H windowsgui 链接的产物                                   → 同样即刻退出，退出码未留存
 #   - .NET ProcessStartInfo{UseShellExecute=$false; CreateNoWindow=$true} → 起得来，端口正常监听，无窗口
 # 用法：
 #   .\.deploy\start-hidden.ps1 -Exe .\.e2e-tmp\x-ui-new-1209.exe -WorkDir .\.e2e-tmp -Port 22000
@@ -53,8 +53,14 @@ if ($proc.HasExited) {
     exit 1
 }
 if (-not $mine) {
+    # 按端口反查一起收：万一被启程序 spawn 出持有监听的子进程，只杀父 pid 会留孤儿
+    Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.OwningProcess -eq $proc.Id } |
+        ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-    Write-Output "FAIL: $Port 未在 $TimeoutSec 秒内由 pid=$($proc.Id) 监听，已结束该进程"
+    $null = $proc.WaitForExit(5000)
+    $state = if ($proc.HasExited) { "已结束 pid=$($proc.Id)" } else { "未能结束 pid=$($proc.Id)，请手工 Stop-Process" }
+    Write-Output "FAIL: $Port 未在 $TimeoutSec 秒内由 pid=$($proc.Id) 监听，$state"
     exit 1
 }
 
