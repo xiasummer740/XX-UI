@@ -1143,6 +1143,7 @@ class StreamSettings extends XrayCommonClass {
         hysteriaSettings = new HysteriaStreamSettings(),
         finalmask = new FinalMaskStreamSettings(),
         sockopt = undefined,
+        linkAddr = '',
     ) {
         super();
         this.network = network;
@@ -1159,6 +1160,7 @@ class StreamSettings extends XrayCommonClass {
         this.hysteria = hysteriaSettings;
         this.finalmask = finalmask;
         this.sockopt = sockopt;
+        this.linkAddr = linkAddr;
     }
 
     addUdpMask(type = 'salamander') {
@@ -1224,6 +1226,7 @@ class StreamSettings extends XrayCommonClass {
             HysteriaStreamSettings.fromJson(json.hysteriaSettings),
             FinalMaskStreamSettings.fromJson(json.finalmask),
             SockoptStreamSettings.fromJson(json.sockopt),
+            json.linkAddr,
         );
     }
 
@@ -1244,6 +1247,7 @@ class StreamSettings extends XrayCommonClass {
             hysteriaSettings: network === 'hysteria' ? this.hysteria.toJson() : undefined,
             finalmask: this.hasFinalMask ? this.finalmask.toJson() : undefined,
             sockopt: this.sockopt != undefined ? this.sockopt.toJson() : undefined,
+            linkAddr: this.linkAddr || undefined,
         };
     }
 }
@@ -1893,7 +1897,16 @@ class Inbound extends XrayCommonClass {
         if (this.stream.tls.alpn?.length > 0) params.set("alpn", this.stream.tls.alpn);
         if (this.stream.tls.settings.allowInsecure) params.set("insecure", "1");
         if (this.stream.tls.settings.echConfigList?.length > 0) params.set("ech", this.stream.tls.settings.echConfigList);
-        if (this.stream.tls.sni?.length > 0) params.set("sni", this.stream.tls.sni);
+        const sni = this.stream.tls.sni?.length > 0
+            ? this.stream.tls.sni
+            : (location.hostname && !/^[\d.]+$/.test(location.hostname)
+                ? location.hostname
+                : (address && !/^[\d.]+$/.test(address) && !address.includes(':') ? address : ''));
+        if (sni) {
+            // 入站未配置 TLS serverName 时，优先用面板域名兜底；分享地址被改写成 IP（linkAddr）
+            // 时仍要保留域名 SNI，否则客户端直连 IP 会因证书不匹配 TLS 握手失败。
+            params.set("sni", sni);
+        }
 
         const udpMasks = this.stream?.finalmask?.udp;
         if (Array.isArray(udpMasks)) {
@@ -1935,6 +1948,13 @@ class Inbound extends XrayCommonClass {
         return txt;
     }
 
+    shareAddr() {
+        const linkAddr = this.stream && this.stream.linkAddr;
+        if (linkAddr && String(linkAddr).trim().length > 0) return String(linkAddr).trim();
+        if (!ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" && this.listen !== "::") return this.listen;
+        return location.hostname;
+    }
+
     genLink(address = '', port = this.port, forceTls = 'same', remark = '', client) {
         switch (this.protocol) {
             case Protocols.VMESS:
@@ -1954,7 +1974,7 @@ class Inbound extends XrayCommonClass {
     genAllLinks(remark = '', remarkModel = '-ieo', client) {
         let result = [];
         let email = client ? client.email : '';
-        let addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" && this.listen !== "::" ? this.listen : location.hostname;
+        let addr = this.shareAddr();
         let port = this.port;
         const separationChar = remarkModel.charAt(0);
         const orderChars = remarkModel.slice(1);
@@ -1983,7 +2003,7 @@ class Inbound extends XrayCommonClass {
     }
 
     genInboundLinks(remark = '', remarkModel = '-ieo') {
-        let addr = !ObjectUtil.isEmpty(this.listen) && this.listen !== "0.0.0.0" && this.listen !== "::" ? this.listen : location.hostname;
+        let addr = this.shareAddr();
         if (this.clients) {
             let links = [];
             this.clients.forEach((client) => {
@@ -2085,7 +2105,7 @@ Inbound.Settings = class extends XrayCommonClass {
 Inbound.ClientBase = class extends XrayCommonClass {
     constructor(
         email = RandomUtil.randomLowerAndNum(8),
-        limitIp = 0,
+        limitIp = 2,
         totalGB = 0,
         expiryTime = 0,
         enable = true,
@@ -2095,6 +2115,7 @@ Inbound.ClientBase = class extends XrayCommonClass {
         reset = 0,
         created_at = undefined,
         updated_at = undefined,
+        allowBt = false,
     ) {
         super();
         this.email = email;
@@ -2108,6 +2129,7 @@ Inbound.ClientBase = class extends XrayCommonClass {
         this.reset = reset;
         this.created_at = created_at;
         this.updated_at = updated_at;
+        this.allowBt = allowBt;
     }
 
     static commonArgsFromJson(json = {}) {
@@ -2123,6 +2145,7 @@ Inbound.ClientBase = class extends XrayCommonClass {
             json.reset,
             json.created_at,
             json.updated_at,
+            json.allowBt,
         ];
     }
 
@@ -2139,6 +2162,7 @@ Inbound.ClientBase = class extends XrayCommonClass {
             reset: this.reset,
             created_at: this.created_at,
             updated_at: this.updated_at,
+            allowBt: this.allowBt === true,
         };
     }
 
@@ -2212,9 +2236,9 @@ Inbound.VmessSettings.VMESS = class extends Inbound.ClientBase {
     constructor(
         id = RandomUtil.randomUUID(),
         security = USERS_SECURITY.AUTO,
-        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at,
+        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt = false,
     ) {
-        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at);
+        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt);
         this.id = id;
         this.security = security;
     }
@@ -2317,9 +2341,9 @@ Inbound.VLESSSettings.VLESS = class extends Inbound.ClientBase {
     constructor(
         id = RandomUtil.randomUUID(),
         flow = '',
-        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at,
+        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt = false,
     ) {
-        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at);
+        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt);
         this.id = id;
         this.flow = flow;
     }
@@ -2415,9 +2439,9 @@ Inbound.TrojanSettings = class extends Inbound.Settings {
 Inbound.TrojanSettings.Trojan = class extends Inbound.ClientBase {
     constructor(
         password = RandomUtil.randomSeq(10),
-        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at,
+        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt = false,
     ) {
-        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at);
+        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt);
         this.password = password;
     }
 
@@ -2517,9 +2541,9 @@ Inbound.ShadowsocksSettings.Shadowsocks = class extends Inbound.ClientBase {
     constructor(
         method = '',
         password = RandomUtil.randomShadowsocksPassword(),
-        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at,
+        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt = false,
     ) {
-        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at);
+        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt);
         this.method = method;
         this.password = password;
     }
@@ -2567,9 +2591,9 @@ Inbound.HysteriaSettings = class extends Inbound.Settings {
 Inbound.HysteriaSettings.Hysteria = class extends Inbound.ClientBase {
     constructor(
         auth = RandomUtil.randomSeq(10),
-        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at,
+        email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt = false,
     ) {
-        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at);
+        super(email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset, created_at, updated_at, allowBt);
         this.auth = auth;
     }
 

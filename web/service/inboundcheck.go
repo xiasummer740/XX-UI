@@ -75,8 +75,15 @@ func derivePublicKey(privateKey string) (string, error) {
 	return "", fmt.Errorf("无法解析 x25519 输出: %s", out.String())
 }
 
-// portListening 判断本机是否在监听该 TCP 端口。
-func portListening(port int) bool {
+// portListening 判断本机是否在监听该端口。
+//
+// udpOnly 为 true（hysteria / hysteria2 / tuic / wireguard）时改查
+// /proc/net/udp{,6}：这类入站只绑 UDP，TCP 侧本来就没有监听者，用 TCP
+// 连接测试判定会把健康入站误报成「无监听」（2026-11-26 大妈-US:8444）。
+func portListening(port int, udpOnly bool) bool {
+	if udpOnly {
+		return udpPortBound(port)
+	}
 	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 1500*time.Millisecond)
 	if err != nil {
 		return false
@@ -149,8 +156,10 @@ func (s *InboundService) CheckInboundsHealth() ([]*InboundAudit, error) {
 	ufwStat, fwErr := ufwStatus(ufwBin)
 	ufwActive := fwErr == nil && ufwIsActive(ufwStat)
 
-	// subId 重复统计
+	// subId 重复统计：同一 subId 下的 client 若 email 去掉 -N 后缀后仍属不同前缀，
+	// 才是真正的重复（订阅会互串）；同前缀多线路（同用户多节点）不算重复。
 	subIdCount := map[string]int{}
+	subIdBases := map[string]map[string]bool{}
 	clientsOf := map[int][]model.Client{}
 	for _, ib := range inbounds {
 		cl, err := s.GetClients(ib)
@@ -161,6 +170,10 @@ func (s *InboundService) CheckInboundsHealth() ([]*InboundAudit, error) {
 		for _, c := range cl {
 			if c.SubID != "" {
 				subIdCount[c.SubID]++
+				if subIdBases[c.SubID] == nil {
+					subIdBases[c.SubID] = map[string]bool{}
+				}
+				subIdBases[c.SubID][shopClientBaseEmail(c.Email)] = true
 			}
 		}
 	}
@@ -189,7 +202,7 @@ func (s *InboundService) CheckInboundsHealth() ([]*InboundAudit, error) {
 
 		// 2) 端口监听
 		if ib.Enable {
-			if portListening(ib.Port) {
+			if portListening(ib.Port, udpNeededForProtocol(string(ib.Protocol))) {
 				h.Items = append(h.Items, AuditItem{Key: "listen", Label: "端口监听", Status: healthOK, Detail: fmt.Sprintf("%d 正在监听", ib.Port)})
 			} else {
 				h.Items = append(h.Items, AuditItem{
@@ -299,7 +312,8 @@ func (s *InboundService) CheckInboundsHealth() ([]*InboundAudit, error) {
 		for _, c := range clientsOf[ib.Id] {
 			if c.SubID == "" {
 				emptySub++
-			} else if subIdCount[c.SubID] > 1 && !containsStr(dupSub, c.SubID) {
+			} else if subIdCount[c.SubID] > 1 && len(subIdBases[c.SubID]) > 1 && !containsStr(dupSub, c.SubID) {
+				// 只有「不同用户前缀共享同一 subId」才是真重复；同一用户多线路（同前缀）不算
 				dupSub = append(dupSub, c.SubID)
 			}
 		}

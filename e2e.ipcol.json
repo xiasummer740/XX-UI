@@ -1,0 +1,21 @@
+{
+  "name": "XX-UI · 客户端行显示 IP 限制列",
+  "base": "http://127.0.0.1:22000",
+  "steps": [
+    { "goto": "/", "label": "打开面板" },
+    { "waitFor": "input[name=username]", "label": "等登录表单" },
+    { "eval": "fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'username=admin&password=admin123'}).then(r=>r.json()).then(j=>j.success===true)", "label": "fetch 登录" },
+    { "wait": 900, "label": "等 session 建立" },
+    { "goto": "/panel/inbounds", "label": "进入入站列表" },
+    { "waitFor": ".ant-table-row-expand-icon", "label": "等入站行渲染" },
+    { "wait": 900, "label": "等列表数据加载" },
+    { "eval": "(() => { const el=document.querySelector('.ant-table-row-expand-icon'); if(!el) return false; el.click(); return true; })()", "label": "展开客户端行" },
+    { "wait": 900, "label": "等展开渲染" },
+    { "expect": "IP限制", "label": "断言表头出现 IP限制 列" },
+    { "expect": "2 台", "label": "断言 t1 的 IP 限制显示 2 台" },
+    { "eval": "(() => { const r=document.querySelector('#app').__vue__.$root; const ib=(r.inbounds||[])[0]; const c=ib && ib.clients ? ib.clients[0] : null; return c ? ('email='+c.email+' limitIp='+c.limitIp) : 'NO_CLIENT'; })()", "label": "读前端 client.limitIp 实际值" },
+    { "eval": "(() => { const t=document.querySelector('.ant-table'); if(t) t.scrollIntoView({block:'center'}); return !!t; })()", "label": "滚动到客户端表格" },
+    { "wait": 500, "label": "等滚动稳定" },
+    { "check": "入站页体检", "settle": 900 }
+  ]
+}

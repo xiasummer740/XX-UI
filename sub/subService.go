@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -999,7 +1000,9 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 		params["alpn"] = strings.Join(alpn, ",")
 	}
 	if sniValue, ok := searchKey(tlsSetting, "serverName"); ok {
-		params["sni"], _ = sniValue.(string)
+		if sName, _ := sniValue.(string); sName != "" {
+			params["sni"] = sName
+		}
 	}
 
 	tlsSettings, _ := searchKey(tlsSetting, "settings")
@@ -1076,7 +1079,27 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	}
 
 	// No external proxy configured — fall back to the request host.
-	link := fmt.Sprintf("%s://%s@%s:%d", protocol, auth, s.address, inbound.Port)
+	// linkAddr 覆盖连接主机（可强制 IPv4/IPv6 或指定域名）；留空时用请求 Host。
+	linkHost := s.address
+	if la, ok := stream["linkAddr"].(string); ok && strings.TrimSpace(la) != "" {
+		linkHost = strings.TrimSpace(la)
+	}
+	// 若入站未显式配置 sni，用面板域名兜底：v2rayN 等客户端连域名但缺 SNI 会 TLS 握手失败。
+	// 不能用 linkHost 兜底——它可能是被改写成 IPv4/IPv6 的地址，IP 不能作 SNI。
+	if _, has := params["sni"]; !has {
+		hostForSNI := s.address
+		if h, _, err := net.SplitHostPort(s.address); err == nil {
+			hostForSNI = h
+		}
+		hostForSNI = strings.Trim(hostForSNI, "[]")
+		if hostForSNI != "" && net.ParseIP(hostForSNI) == nil {
+			params["sni"] = hostForSNI
+		}
+	}
+	// 裸 IPv6 必须加方括号：hysteria2://auth@2001:db8::1:8443 会被 v2rayN/Clash
+	// 解析成 port=8443 之外的东西甚至直接失败（url.Parse 不报错，但客户端会）。
+	// linkHost 可能是裸 IPv6、也可能是域名/IPv4，统一交给 JoinHostPort 处理。
+	link := fmt.Sprintf("%s://%s@%s", protocol, auth, net.JoinHostPort(strings.Trim(linkHost, "[]"), strconv.Itoa(inbound.Port)))
 	url, _ := url.Parse(link)
 	q := url.Query()
 	for k, v := range params {

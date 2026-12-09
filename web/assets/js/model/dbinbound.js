@@ -56,6 +56,10 @@ class DBInbound {
         return this.protocol === Protocols.SHADOWSOCKS;
     }
 
+    get isHysteria() {
+        return this.protocol === Protocols.HYSTERIA;
+    }
+
     get isMixed() {
         return this.protocol === Protocols.MIXED;
     }

@@ -28,6 +28,20 @@
         <a-input v-model.trim="inbound.listen"></a-input>
     </a-form-item>
 
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    生成分享链接 / 订阅时使用的主机名。留空 = 自动（浏览器当前域名，或监听地址）。填 IP 可强制走 IPv4/IPv6；填域名则优先用它。仅影响链接文字，不改服务端监听。
+                </template>
+                分享地址
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.stream.linkAddr" placeholder="留空自动；或填域名 / IPv4 / IPv6">
+        </a-input>
+    </a-form-item>
+
     <a-form-item label='{{ i18n "pages.inbounds.port" }}'>
         <a-input-number v-model.number="inbound.port" :min="1" :max="65535"></a-input-number>
     </a-form-item>

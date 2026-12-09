@@ -52,6 +52,68 @@ func TestCountEstablishedByPortEmpty(t *testing.T) {
 	}
 }
 
+// procUDPLine 拼一行 /proc/net/udp{,6} 记录。UDP 没有连接状态：
+// 07 是无对端套接字（监听），01 是已 connect 的套接字。
+func procUDPLine(localAddr, state string) string {
+	return "   0: " + localAddr + " 00000000:0000 " + state +
+		" 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 20 4 30 10 -1\n"
+}
+
+// TestCountUDPListenByPort 覆盖 QUIC 类协议（hysteria2）的唯一可用维度：
+// 该端口在 v4/v6 上有没有 UDP 套接字在收包。
+func TestCountUDPListenByPort(t *testing.T) {
+	const portHex = "20FC" // 8444
+	// 全零本地地址在 udp6 里是 :: 双栈监听
+	const v6Any = "00000000000000000000000000000000"
+	const v4Mapped = "0000000000000000FFFF23CD3F45"
+	const realV6 = "B80D0120000000000000000000000000"
+
+	udp4 := "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n" +
+		procUDPLine("00000000:"+portHex, "07") + // 0.0.0.0:8444 在收包 -> v4
+		procUDPLine("0100007F:0035", "07") // 另一个端口，不该混进来
+
+	udp6 := "  sl  local_address                         remote_address                        st\n" +
+		procUDPLine(v6Any+":"+portHex, "07") + // :: 监听 -> v6
+		procUDPLine(realV6+":"+portHex, "01") // 已 connect 的 QUIC 套接字 -> v6
+	stats := countUDPListenByPort([]byte(udp4), []byte(udp6), true)
+
+	st := stats[8444]
+	if st == nil {
+		t.Fatalf("端口 8444 没有 UDP 统计结果")
+	}
+	if !st.UdpV4 {
+		t.Errorf("UdpV4 = false，期望 true")
+	}
+	if !st.UdpV6 {
+		t.Errorf("UdpV6 = false，期望 true")
+	}
+	if st.V4 != 0 || st.V6 != 0 {
+		t.Errorf("UDP 不应写入 TCP 计数，实际 V4=%d V6=%d", st.V4, st.V6)
+	}
+	if other := stats[53]; other == nil || !other.UdpV4 {
+		t.Errorf("端口 53 应只标记 UdpV4，实际 %+v", other)
+	}
+
+	// udp6 里的 v4-mapped 地址必须算 IPv4
+	mapped := countUDPListenByPort(nil, []byte(procUDPLine(v4Mapped+":"+portHex, "01")), true)
+	if m := mapped[8444]; m == nil || !m.UdpV4 || m.UdpV6 {
+		t.Errorf("v4-mapped 应计为 UdpV4 而非 UdpV6，实际 %+v", m)
+	}
+
+	// 绑定 :: 的双栈套接字：dualStack=true 时 v4/v6 都算，=false 时只算 v6
+	anyOnly := []byte(procUDPLine(v6Any+":"+portHex, "07"))
+	if d := countUDPListenByPort(nil, anyOnly, true)[8444]; d == nil || !d.UdpV4 || !d.UdpV6 {
+		t.Errorf("双栈 :: 套接字应同时标记 v4 与 v6，实际 %+v", d)
+	}
+	if s := countUDPListenByPort(nil, anyOnly, false)[8444]; s == nil || s.UdpV4 || !s.UdpV6 {
+		t.Errorf("bindv6only=1 时 :: 套接字只应标记 v6，实际 %+v", s)
+	}
+
+	if got := countUDPListenByPort(nil, nil, true); len(got) != 0 {
+		t.Errorf("空输入应返回空表，实际 %v", got)
+	}
+}
+
 func TestParseProcLocalAddr(t *testing.T) {
 	cases := []struct {
 		field   string

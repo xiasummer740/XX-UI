@@ -1,0 +1,27 @@
+# xonw-lax 节点直连链接（2026-11-17 换 IP 后，出口 179.255.144.221）
+# 地址直接用 IP，不走域名，绕开 DNS 污染与 hosts 冲突
+
+# DM美国  (端口 443)
+vless://e9732721-993b-4ecd-ba2b-422bf778869f@179.255.144.221:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.nvidia.com&fp=chrome&pbk=Q_9tFlwthnGJHM0mN7l0Cgn9vTo6FQren0kWjOpH2UE&sid=abd962ad&spx=%2F&type=tcp#DM%E7%BE%8E%E5%9B%BD
+
+# US大妈美西  (端口 2087)
+vless://133f5093-d61a-4bbb-9ac0-3d7bbd3afbe2@179.255.144.221:2087?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.nvidia.com&fp=chrome&pbk=PkNLS4a4E1r6dhaIWfKkL44VbYC3-O81TyJa-uFKy3w&sid=c13de71a&spx=%2F&type=tcp#US%E5%A4%A7%E5%A6%88%E7%BE%8E%E8%A5%BF
+
+# US  (端口 8443)
+vless://479a6a0d-7185-438c-92e7-f0558d8acd79@179.255.144.221:8443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.icloud.com&fp=chrome&pbk=5v-NORum2Mvm4_G-y4TITXf2_k6d_F2qGC9ySsZHWV0&sid=f7c1229e&spx=%2F&type=tcp#US
+
+# DM美国-公司专用-21667  (端口 21667)
+vless://beee9dff-35f9-447d-bd3d-e4e69c500a63@179.255.144.221:21667?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.icloud.com&fp=chrome&pbk=yjkTsj3p1pdcp9x21kRBVVWO1jbOkgUzp8To94Reux4&sid=7aa20ade37d05272&spx=%2F&type=tcp#DM%E7%BE%8E%E5%9B%BD-%E5%85%AC%E5%8F%B8%E4%B8%93%E7%94%A8-21667
+
+# LAX.AN4.EB-US 500G/270315  (端口 37087)
+vless://4cd1a80d-ce80-4698-a855-04a4e4e14790@179.255.144.221:37087?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.amazon.com&fp=chrome&pbk=g_TGP2lWpOYjKNU_8izlfJ9c-PXZiiHWdgipcZGb1jo&sid=d3765a1b0364&spx=%2F&type=tcp#LAX.AN4.EB-US%20500G%2F270315
+
+# XNOWPost  (端口 38185)
+vless://70fbe842-a939-442a-b9d4-49a082f6c517@179.255.144.221:38185?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.icloud.com&fp=chrome&pbk=nafnIUu62qqUWBhoLaeq-kYu6UDWp86kknALOxvH9G0&sid=7d8122faf1dc&spx=%2F&type=tcp#XNOWPost
+
+# LAX.AN4.EB 05  (端口 39760)
+vless://9401a1d2-f079-47cb-b40a-aca7c938b965@179.255.144.221:39760?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.icloud.com&fp=chrome&pbk=VrJ4x_vIH_QsNOwzpmvUwf3fYba0fF_dtpJq3n_1sks&sid=5f36e33fc2&spx=%2F&type=tcp#LAX.AN4.EB%2005
+
+# US 261027-200G  (端口 42720)
+vless://ea439926-f694-47ee-9e59-835e8e9d820e@179.255.144.221:42720?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.amazon.com&fp=chrome&pbk=rVnmsgJRrVtdQpLtAEOgLOJa1ieNHJzPvl8E0_djfxs&sid=d3765a1b0364&spx=%2F&type=tcp#US%20261027-200G
+

@@ -378,6 +378,11 @@ func (s *Server) startTask() {
 
 	// VPS 套餐流量阈值提醒：每小时检查一次，越过 80%/95% 发 Telegram。
 	s.cron.AddJob("@hourly", job.NewVPSQuotaJob())
+	// 整机网卡流量采样：每分钟一次，差分累加到当前计费周期（厂商同口径）
+	s.cron.AddJob("@every 1m", job.NewVPSNetSampleJob())
+	// IP/TCP 封锁监测：每 20 秒做一次超时判定，并把状态跃迁推 Telegram。
+	// 探针本身每 30 秒从家宽侧上报一次，这里只负责「没上报」和「出事了」这两件事。
+	s.cron.AddJob("@every 20s", job.NewVPSProbeWatchJob())
 
 	// 节点在线监控：每 5 分钟真实握手一次，连续失败/恢复时发 Telegram。
 	s.cron.AddJob("@every 5m", job.NewNodeMonitorJob())

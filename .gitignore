@@ -56,3 +56,19 @@ xray-linux-64.zip
 
 # Ignore local backups
 *.bak-*
+
+# ==== 本地工作残留（2026-12-09 补，合计约 1.7 GB，勿提交）====
+.snapshot/
+.deploy/
+.e2e-tmp/
+.tmp-evidence/
+e2e-shots/
+e2e-shots.pw/
+tmp_preview/
+tmp/
+build/
+_screen*.png
+x-ui.linux
+.dsh-switchman/
+.check-code-rules-ignore
+dsh-send.mjs

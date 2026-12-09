@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,14 +23,15 @@ import (
 // 计费模型：套餐 = 流量(GB) × 周期(月/季/年)，价格在面板「设置 → 流量商店」里改。
 
 const (
-	shopEnableKey  = "shopEnable"
-	shopPlansKey   = "shopPlans"
-	shopPayNoteKey = "shopPayNote"
-	shopQrURLKey   = "shopQrUrl"
-	shopQr2URLKey  = "shopQrUrl2"
-	shopInboundKey = "shopInboundId"
-	shopDailyKey   = "shopDailyLimit"
-	shopLimitIPKey = "shopLimitIp"
+	shopEnableKey     = "shopEnable"
+	shopPlansKey      = "shopPlans"
+	shopPayNoteKey    = "shopPayNote"
+	shopQrURLKey      = "shopQrUrl"
+	shopQr2URLKey     = "shopQrUrl2"
+	shopInboundKey    = "shopInboundId"
+	shopInboundIdsKey = "shopInboundIds"
+	shopDailyKey      = "shopDailyLimit"
+	shopLimitIPKey    = "shopLimitIp"
 
 	orderPending  = "pending"
 	orderApproved = "approved"
@@ -143,6 +145,46 @@ func (s *ShopService) GetShopInboundID() int {
 		return 0
 	}
 	return v
+}
+
+// GetShopInboundIDs 返回投放的入站列表（一单多线路投放到多个入站）。
+// 优先读 shopInboundIds（JSON 数字数组）；若未配置，兼容旧 shopInboundId（>0 时当作单元素数组）。
+func (s *ShopService) GetShopInboundIDs() []int {
+	var ss SettingService
+	if raw, err := ss.getString(shopInboundIdsKey); err == nil && strings.TrimSpace(raw) != "" {
+		var ids []int
+		if json.Unmarshal([]byte(raw), &ids) == nil {
+			valid := make([]int, 0, len(ids))
+			for _, v := range ids {
+				if v > 0 {
+					valid = append(valid, v)
+				}
+			}
+			if len(valid) > 0 {
+				return valid
+			}
+		}
+	}
+	// 兼容旧配置：旧 key 是单个入站 ID
+	if old := s.GetShopInboundID(); old > 0 {
+		return []int{old}
+	}
+	return nil
+}
+
+// shopEmailRe 完整匹配商店客户端 email：tg<chatId> 或 tg<chatId>-N（N 为线路后缀）。
+// chatId 允许为负（TG 群组/频道 ID 为负），但第二段后缀必须是纯数字才视为线路号。
+var shopEmailRe = regexp.MustCompile(`^tg(-?\d+)(?:-(\d+))?$`)
+
+// shopClientBaseEmail 去掉 email 的「-N」线路后缀，得到 tg<chatId> 基名。
+// 例如 tg123-2 → tg123；tg123（无后缀）→ tg123；tg-100123 → tg-100123（负 chatId 原样）。
+// 只在完整匹配 tg(-?\d+)(-\d+)? 时才剥后缀；非商店 email 与负 chatId 一律原样返回。
+func shopClientBaseEmail(email string) string {
+	email = strings.TrimSpace(email)
+	if m := shopEmailRe.FindStringSubmatch(email); m != nil {
+		return "tg" + m[1]
+	}
+	return email
 }
 
 // GetShopLimitIP 每个客户端允许的设备数，默认 2。
@@ -281,17 +323,18 @@ func (s *ShopService) ListOrders(limit int) ([]*model.Order, error) {
 }
 
 // buildShopClient 生成新客户端的 JSON。
-func buildShopClient(protocol model.Protocol, email string, gb int, days int, chatId int64, orderId int, limitIp int, tgName string) map[string]any {
+// totalBytes 是该条线路的流量上限（多线路时按入站数均分后的字节数），subId 由订单级统一生成、多线路复用。
+func buildShopClient(protocol model.Protocol, email string, totalBytes int64, days int, chatId int64, orderId int, limitIp int, tgName string, subId string) map[string]any {
 	now := time.Now()
 	expiry := now.AddDate(0, 0, days).UnixMilli()
 	client := map[string]any{
 		"email":      email,
 		"limitIp":    limitIp,
-		"totalGB":    int64(gb) * 1024 * 1024 * 1024,
+		"totalGB":    totalBytes,
 		"expiryTime": expiry,
 		"enable":     true,
 		"tgId":       chatId,
-		"subId":      randomSubId(),
+		"subId":      subId,
 		"reset":      0,
 		"comment":    shopClientComment(orderId, tgName, chatId),
 	}
@@ -311,6 +354,29 @@ func buildShopClient(protocol model.Protocol, email string, gb int, days int, ch
 
 // shopClientComment 生成客户端备注：订单号 + TG 用户名，方便在列表里认人。
 // TgName 形如「fe(@feyuu0)」或只有昵称，这里只取 @用户名部分。
+// clientHasOrderTag 判断客户端备注里是否已经有「本单」标记（形如 bot订单#7）。
+//
+// 用来给叠加操作去重：同一个订单号只允许给同一条线路加一次额度。
+// 末尾要跟非数字才算命中，避免 #7 被 #77 误匹配。
+func clientHasOrderTag(comment string, orderId int) bool {
+	if orderId <= 0 || comment == "" {
+		return false
+	}
+	tag := fmt.Sprintf("#%d", orderId)
+	for i := 0; i < len(comment); {
+		j := strings.Index(comment[i:], tag)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(tag)
+		if end >= len(comment) || comment[end] < '0' || comment[end] > '9' {
+			return true
+		}
+		i = end
+	}
+	return false
+}
+
 func shopClientComment(orderId int, tgName string, chatId int64) string {
 	base := fmt.Sprintf("bot订单#%d", orderId)
 	tgName = strings.TrimSpace(tgName)
@@ -328,55 +394,170 @@ func shopClientComment(orderId int, tgName string, chatId int64) string {
 	return base
 }
 
+// orderApproving 是开通中的过渡状态：抢占成功后立刻把订单推到这里，
+// 只有一个执行体能从可开通状态抢到它。卡在这个状态超过 5 分钟的对账单会放回去。
+const orderApproving = "approving"
+
+// claimableStatuses 是「还能被开通」的订单状态。
+// pending 正常开通；expired / review 也必须在列——钱可能晚到，或买家催过单，
+// 真实到账回调来的时候必须能补开，否则就是收钱不开货。
+var claimableStatuses = []string{orderPending, orderExpired, orderReview}
+
+// CanClaimOrder 判断某个订单状态是否还能被开通。
+// 控制器在验签失败兜底时也要用，所以导出。
+func CanClaimOrder(status string) bool {
+	for _, s := range claimableStatuses {
+		if s == status {
+			return true
+		}
+	}
+	return false
+}
+
+// recoverStuckApproving 把卡在 approving 超过 olderThan 的订单放回 pending。
+//
+// 为什么要它：抢占成功之后、订单落成 approved 之前，如果进程被重启、OOM 或 panic 带走，
+// rollback（普通函数调用，不是 defer）不会执行，订单就永久停在 approving。
+// 那时候：开通报「订单正在开通中」、驳回报「订单已处理过」、撤销要求先 approved ——
+// 三条人工出路全断，只能改数据库。对账任务每 20 秒跑一次，这里顺手把它们捞回来。
+func (s *ShopService) recoverStuckApproving(olderThan time.Duration) int64 {
+	deadline := time.Now().Add(-olderThan).Unix()
+	res := database.GetDB().Model(&model.Order{}).
+		Where("status = ? AND handled_at < ?", orderApproving, deadline).
+		Update("status", orderPending)
+	if res.Error != nil {
+		logger.Warning("[shop] 回收卡住的开通中订单失败: ", res.Error)
+		return 0
+	}
+	if res.RowsAffected > 0 {
+		logger.Warning("[shop] 有 ", res.RowsAffected, " 笔订单卡在「开通中」，已放回待确认")
+	}
+	return res.RowsAffected
+}
+
+// createShopClientLines 按投放的入站逐条建客户端，返回是否需要重启 xray。
+// 一单多线路：subId 只生成一次、多条 client 共用；总流量按线路数均分到每条。
+func (s *ShopService) createShopClientLines(order *model.Order, inbounds []*model.Inbound, email, subId string) (bool, error) {
+	perLine := perLineBytes(order.PlanGb, len(inbounds))
+	needRestart := false
+	for i, inbound := range inbounds {
+		lineEmail := email
+		if i > 0 {
+			lineEmail = fmt.Sprintf("%s-%d", email, i+1)
+		}
+		clientMap := buildShopClient(inbound.Protocol, lineEmail, perLine, order.Days, order.ChatId, order.Id, s.GetShopLimitIP(), order.TgName, subId)
+		clientJSON, err := json.Marshal(clientMap)
+		if err != nil {
+			return needRestart, err
+		}
+		stub := &model.Inbound{
+			Id:       inbound.Id,
+			Settings: fmt.Sprintf(`{"clients":[%s]}`, string(clientJSON)),
+		}
+		nr, err := s.inboundService.AddInboundClient(stub)
+		if err != nil {
+			// 这条线路上这个 email 已经存在：多半是上一轮开通建到一半被打断，
+			// 现在重试走到了同一条线路。跳过它继续建剩下的，
+			// 别让整单失败（那会退化成「收钱不开货」，重试永远撞同一堵墙）。
+			if strings.Contains(err.Error(), "Duplicate email") {
+				logger.Warning("[shop] 入站 #", inbound.Id, " 上 ", lineEmail, " 已存在，跳过该线路")
+				continue
+			}
+			return needRestart, fmt.Errorf("创建客户端失败（入站 #%d）: %w", inbound.Id, err)
+		}
+		if nr {
+			needRestart = true
+		}
+	}
+	return needRestart, nil
+}
+
 // ApproveOrder 标记订单已到账并真正开通客户端，返回订单（含客户端 email）。
+//
+// 并发安全：支付回调、20 秒对账轮询、管理员点按钮三条路可能同时进这个方法。
+// 所以先用一条条件 UPDATE 抢占订单（抢不到 RowsAffected=0 就退出），再开通。
+// 没有这一步时同一笔钱会被开通两次——extendExistingClient 会把流量和天数各叠加一遍。
 func (s *ShopService) ApproveOrder(id int, adminId int64) (*model.Order, error) {
 	order, err := s.GetOrder(id)
 	if err != nil {
 		return nil, err
 	}
-	// pending 正常开通；expired 也允许——钱可能晚到或走的是静态码，
-	// 管理员在面板里手动确认时要能救回来。
-	if order.Status != orderPending && order.Status != orderExpired && order.Status != orderReview {
+	if !CanClaimOrder(order.Status) {
 		return nil, fmt.Errorf("订单已处理过（当前状态：%s）", order.Status)
 	}
 
-	inboundId := s.GetShopInboundID()
-	if inboundId <= 0 {
-		return nil, fmt.Errorf("还没有在「设置 → 流量商店」里选择投放的入站")
+	prevStatus := order.Status
+	prevHandledAt := order.HandledAt
+	// 抢占时一起写 handled_at：卡死时的回收逻辑靠它判断「已经卡了多久」。
+	claim := database.GetDB().Model(&model.Order{}).
+		Where("id = ? AND status IN ?", id, claimableStatuses).
+		Updates(map[string]any{"status": orderApproving, "handled_at": time.Now().Unix()})
+	if claim.Error != nil {
+		return nil, claim.Error
 	}
-	inbound, err := s.inboundService.GetInbound(inboundId)
-	if err != nil {
-		return nil, fmt.Errorf("店铺投放的入站 #%d 已经不存在了（可能被删掉了），请到「设置 → 流量商店 → 基础设置」重新选一个投放设备", inboundId)
+	if claim.RowsAffected == 0 {
+		if latest, gerr := s.GetOrder(id); gerr == nil {
+			return nil, fmt.Errorf("订单正在开通中或已处理过（当前状态：%s）", latest.Status)
+		}
+		return nil, fmt.Errorf("订单 #%d 已被其他任务抢占", id)
 	}
 
-	// 老买家重复购买：直接在原客户端上叠加流量和时长，订阅链接保持不变。
+	// 中途任何失败都要把状态放回去，否则订单永久卡在 approving，谁都不能再处理。
+	rollback := func(err error) (*model.Order, error) {
+		database.GetDB().Model(&model.Order{}).
+			Where("id = ? AND status = ?", id, orderApproving).
+			Updates(map[string]any{"status": prevStatus, "handled_at": prevHandledAt})
+		return nil, err
+	}
+
+	inboundIds := s.GetShopInboundIDs()
+	if len(inboundIds) == 0 {
+		return rollback(fmt.Errorf("还没有在「设置 → 流量商店」里选择投放的入站"))
+	}
+	// 逐个校验入站存在，缺一个就整体失败，避免只建一半线路。
+	inbounds := make([]*model.Inbound, 0, len(inboundIds))
+	for _, ibId := range inboundIds {
+		ib, err := s.inboundService.GetInbound(ibId)
+		if err != nil {
+			return rollback(fmt.Errorf("店铺投放的入站 #%d 已经不存在了（可能被删掉了），请到「设置 → 流量商店 → 基础设置」重新选一个投放设备", ibId))
+		}
+		inbounds = append(inbounds, ib)
+	}
+
+	// 老买家重复购买：在全部线路上叠加流量和时长，订阅链接保持不变。
+	// 判定用 shopClientsByChatId 而不是只看主线路的 tg<id>：只剩 tg123-2 时只看基名会误判成新买家。
 	email := fmt.Sprintf("tg%d", order.ChatId)
-	_, existClient, _ := s.inboundService.GetClientByEmail(email)
-	needRestart := false
-	if existClient != nil {
-		extended, extErr := s.extendExistingClient(inbound, email, order.PlanGb, order.Days, order.Id, order.TgName)
+	if refs, refErr := s.shopClientsByChatId(order.ChatId); refErr == nil && len(refs) > 0 {
+		extended, extErr := s.extendExistingClient(order.ChatId, order.PlanGb, order.Days, order.Id, order.TgName)
 		if extErr == nil && extended {
 			order.Status = orderApproved
 			order.ClientEmail = email
+			order.LineCount = len(refs) // 续费按当前实际线路均分，撤销要用同一个基数
 			order.HandledAt = time.Now().Unix()
 			order.HandledBy = adminId
-			return order, database.GetDB().Save(order).Error
+			if err := database.GetDB().Save(order).Error; err != nil {
+				return rollback(err)
+			}
+			return order, nil
 		}
 		// 叠加失败就退回新建，别把已付款的单卡住
 	}
 
-	clientMap := buildShopClient(inbound.Protocol, email, order.PlanGb, order.Days, order.ChatId, order.Id, s.GetShopLimitIP(), order.TgName)
-	clientJSON, err := json.Marshal(clientMap)
-	if err != nil {
-		return nil, err
-	}
-	stub := &model.Inbound{
-		Id:       inboundId,
-		Settings: fmt.Sprintf(`{"clients":[%s]}`, string(clientJSON)),
-	}
-	needRestart, err = s.inboundService.AddInboundClient(stub)
-	if err != nil {
-		return nil, fmt.Errorf("创建客户端失败: %v", err)
+	// 一单多线路：subId 只生成一次、多条 client 共用；总流量按线路数均分到每条。
+	subId := randomSubId()
+	needRestart, createErr := s.createShopClientLines(order, inbounds, email, subId)
+	if createErr != nil {
+		// Duplicate email 说明这个用户的客户端记录还留在某个入站里（历史残留、或上一次
+		// 开通只成功了一半）。这时候直接失败就是「钱收了号没开」，而且每次重试都同样失败，
+		// 订单会被永久卡住。改用叠加方式补开。
+		if strings.Contains(createErr.Error(), "Duplicate email") {
+			if ok, extErr := s.extendExistingClient(order.ChatId, order.PlanGb, order.Days, order.Id, order.TgName); extErr == nil && ok {
+				createErr = nil
+			}
+		}
+		if createErr != nil {
+			return rollback(createErr)
+		}
 	}
 	if needRestart {
 		var xrayService XrayService
@@ -384,61 +565,118 @@ func (s *ShopService) ApproveOrder(id int, adminId int64) (*model.Order, error) 
 	}
 	order.Status = orderApproved
 	order.ClientEmail = email
+	order.LineCount = len(inbounds) // 记下开通时的线路数，撤销按它均分扣回
 	order.HandledAt = time.Now().Unix()
 	order.HandledBy = adminId
 	if err := database.GetDB().Save(order).Error; err != nil {
-		return order, err
+		return rollback(err)
 	}
 	return order, nil
 }
 
+// shopClientRef 是「某入站里的某个 client」的引用，用于跨入站批量操作。
+type shopClientRef struct {
+	inbound *model.Inbound
+	client  model.Client
+}
+
+// shopClientsByChatId 按 chatId 找到该用户跨入站的全部 client（email 去掉 -N 后缀后 == tg<chatId>）。
+func (s *ShopService) shopClientsByChatId(chatId int64) ([]shopClientRef, error) {
+	base := fmt.Sprintf("tg%d", chatId)
+	db := database.GetDB()
+	var inbounds []*model.Inbound
+	if err := db.Model(model.Inbound{}).Find(&inbounds).Error; err != nil {
+		return nil, err
+	}
+	var refs []shopClientRef
+	var badLines []string
+	for _, ib := range inbounds {
+		clients, err := s.inboundService.GetClients(ib)
+		if err != nil {
+			// 静默跳过会让续费少加、撤销少扣，还让「新老买家」判定变形。
+			// 记下来，最后一起报给调用方。
+			badLines = append(badLines, fmt.Sprintf("#%d(%v)", ib.Id, err))
+			continue
+		}
+		for _, c := range clients {
+			if shopClientBaseEmail(c.Email) == base {
+				refs = append(refs, shopClientRef{inbound: ib, client: c})
+			}
+		}
+	}
+	if len(badLines) > 0 {
+		logger.Warning("[shop] 解析客户端时有 ", len(badLines), " 个入站读不出来：", strings.Join(badLines, ", "))
+	}
+	return refs, nil
+}
+
 // extendExistingClient 在已有客户端上叠加流量与时长（同一买家续费/加量，订阅链接不变）。
-func (s *ShopService) extendExistingClient(inbound *model.Inbound, email string, gb int, days int, orderId int, tgName string) (bool, error) {
-	traffic, client, err := s.inboundService.GetClientByEmail(email)
-	if err != nil || client == nil || traffic == nil {
+// 多线路时按 chatId 找到全部 client 逐条叠加：流量按「实际线路数 len(refs)」均分，
+// 到期时间每条统一往后推。续费总叠加量恒等于本单 gb，与投放入站数无关。
+func (s *ShopService) extendExistingClient(chatId int64, gb int, days int, orderId int, tgName string) (bool, error) {
+	refs, err := s.shopClientsByChatId(chatId)
+	if err != nil || len(refs) == 0 {
 		return false, fmt.Errorf("client not found")
 	}
+	perLine := perLineBytes(gb, len(refs))
 	nowMs := time.Now().UnixMilli()
-	base := client.ExpiryTime
-	if base < nowMs {
-		base = nowMs
-	}
-	client.ExpiryTime = base + int64(days)*24*60*60*1000
-	client.TotalGB += int64(gb) * 1024 * 1024 * 1024
-	client.Enable = true
-	// 续费也把备注刷成最新一单，方便认人
-	if orderId > 0 {
-		client.Comment = shopClientComment(orderId, tgName, client.TgID)
-	}
+	needRestart := false
+	skipped := 0
+	for _, ref := range refs {
+		// 幂等保护：备注里已经有本单号，说明这条线路已经加过这次额度了。
+		// 补偿重试（建号部分成功 → 回落叠加）和重复回调都会走到这里，去重晚了就是白送额度。
+		if clientHasOrderTag(ref.client.Comment, orderId) {
+			skipped++
+			continue
+		}
+		client := ref.client
+		base := client.ExpiryTime
+		if base < nowMs {
+			base = nowMs
+		}
+		client.ExpiryTime = base + int64(days)*msPerDay
+		client.TotalGB += perLine
+		client.Enable = true
+		// 续费也把备注刷成最新一单，方便认人
+		if orderId > 0 {
+			client.Comment = shopClientComment(orderId, tgName, client.TgID)
+		}
 
-	bs, err := json.Marshal(client)
-	if err != nil {
-		return false, err
-	}
-	stub := &model.Inbound{
-		Id:       traffic.InboundId,
-		Settings: fmt.Sprintf(`{"clients":[%s]}`, string(bs)),
-	}
+		bs, err := json.Marshal(client)
+		if err != nil {
+			return false, err
+		}
+		stub := &model.Inbound{
+			Id:       ref.inbound.Id,
+			Settings: fmt.Sprintf(`{"clients":[%s]}`, string(bs)),
+		}
 
-	// UpdateInboundClient 按协议需要不同的客户端标识
-	var clientId string
-	switch inbound.Protocol {
-	case "trojan":
-		clientId = client.Password
-	case "shadowsocks":
-		clientId = client.Email
-	case "hysteria", "hysteria2":
-		clientId = client.Auth
-	default:
-		clientId = client.ID
-	}
-	needRestart, err := s.inboundService.UpdateInboundClient(stub, clientId)
-	if err != nil {
-		return false, err
+		// UpdateInboundClient 按协议需要不同的客户端标识
+		var clientId string
+		switch ref.inbound.Protocol {
+		case "trojan":
+			clientId = client.Password
+		case "shadowsocks":
+			clientId = client.Email
+		case "hysteria", "hysteria2":
+			clientId = client.Auth
+		default:
+			clientId = client.ID
+		}
+		nr, err := s.inboundService.UpdateInboundClient(stub, clientId)
+		if err != nil {
+			return false, err
+		}
+		if nr {
+			needRestart = true
+		}
 	}
 	if needRestart {
 		var xrayService XrayService
 		xrayService.SetToNeedRestart()
+	}
+	if skipped > 0 {
+		logger.Warning("[shop] 订单 #", orderId, " 有 ", skipped, " 条线路已经加过额度，本次跳过（避免重复叠加）")
 	}
 	return true, nil
 }
@@ -613,48 +851,52 @@ const bytesPerGB = int64(1024) * 1024 * 1024
 // msPerDay 是一天的毫秒数。
 const msPerDay = int64(24) * 60 * 60 * 1000
 
-// revokeAdjustment 计算撤销某笔订单后，客户端应有的流量上限和到期时间。
-//
-// 设计原则（精确扣回）：
-//  1. 只扣回「这一单」赠送的额度，买家之前订单买到的流量一天都不能少；
-//  2. 这一单已经用掉的流量收不回来，所以要把总配额压到「已用量」，
-//     让剩余额度归零，买家必须重新购买才能继续用，不能白用；
-//  3. totalGB 在 3x-ui 里等于 0 表示「不限流量」，所以最低只能给 1 字节；
-//  4. 到期时间同步减去这一单的天数，扣不到负数（最多就是立刻到期）。
-//
-// 返回：新的总配额、新的到期时间、是否应该停用客户端。
-func revokeAdjustment(totalGB, used, expiry int64, planGb, days int, nowMs int64) (int64, int64, bool) {
-	planBytes := int64(planGb) * bytesPerGB
+// perLineBytes 把本单 gb 均分到 n 条线路，返回每条线路应得的字节数。
+// 建号与续费共用，保证两条路径的均分口径一致。
+func perLineBytes(gb int, n int) int64 {
+	if n <= 0 {
+		n = 1
+	}
+	return int64(gb) * bytesPerGB / int64(n)
+}
 
-	// 1) 扣回本单授予的流量
-	newTotal := totalGB - planBytes
+// revokeLineTotal 撤销时从 cur 里精确扣回 perLine 字节，得到新的总配额。
+//
+// 设计原则：
+//  1. 只扣回「这一单」这一条线路分摊到的额度，买家历史订单额度一分都不少；
+//  2. 这一单已经用掉的流量收不回来：总配额不允许低于已用量 used；
+//  3. totalGB 等于 0 表示「不限流量」，最低只能给 1 字节。
+func revokeLineTotal(cur, perLine, used int64) int64 {
+	newTotal := cur - perLine
 	if newTotal < 0 {
 		newTotal = 0
 	}
-
-	// 2) 已用掉的部分不能白送：总配额不允许低于已用量
 	if newTotal < used {
 		newTotal = used
 	}
-
-	// 3) 0 表示不限流量，必须避开
 	if newTotal <= 0 {
 		newTotal = 1
 	}
+	return newTotal
+}
 
-	// 4) 扣回本单增加的天数
+// revokeLineExpiry 撤销时把到期时间往前扣 days 天，最多扣到 nowMs（立刻到期）。
+func revokeLineExpiry(expiry int64, days int, nowMs int64) int64 {
 	newExpiry := expiry - int64(days)*msPerDay
 	if newExpiry < nowMs {
 		newExpiry = nowMs
 	}
-
-	// 剩余额度为 0，或者已经到期，就停用
-	disable := newTotal <= used || newExpiry <= nowMs
-	return newTotal, newExpiry, disable
+	return newExpiry
 }
 
-// RevokeOrder 撤销一笔已开通的订单：精确扣回该订单赠送的流量和时长，并把订单标记为 revoked。
-// 用于「买家其实没付款，管理员误点了确认」的场景。
+// revokeShouldDisable 判断扣回后是否应停用：剩余额度被扣净（等于已用量）或已到期。
+func revokeShouldDisable(newTotal, used, newExpiry, nowMs int64) bool {
+	return newTotal <= used || newExpiry <= nowMs
+}
+
+// RevokeOrder 撤销一笔已开通的订单：对称于建号/续费的叠加量，对每条线路精确扣回本单额度，
+// 并把订单标记为 revoked。用于「买家其实没付款，管理员误点了确认」的场景。
+// 扣回后仍保留历史订单额度；只有「扣净到已用量」或「已到期」的线路才停用，其余继续可用。
 func (s *ShopService) RevokeOrder(id int, adminId int64) (*model.Order, error) {
 	order, err := s.GetOrder(id)
 	if err != nil {
@@ -665,60 +907,67 @@ func (s *ShopService) RevokeOrder(id int, adminId int64) (*model.Order, error) {
 	}
 
 	summary := "该订单没有开通客户端，只更新订单状态"
-	if order.ClientEmail != "" {
-		traffic, client, cerr := s.inboundService.GetClientByEmail(order.ClientEmail)
-		switch {
-		case cerr != nil || client == nil || traffic == nil:
-			summary = "客户端已不存在，只更新订单状态"
-		default:
-			nowMs := time.Now().UnixMilli()
-			used := traffic.Up + traffic.Down
-			oldTotal, oldExpiry := client.TotalGB, client.ExpiryTime
+	// 按 chatId 找到该用户全部线路，逐条精确扣回本单额度。
+	refs, rerr := s.shopClientsByChatId(order.ChatId)
+	if rerr != nil || len(refs) == 0 {
+		summary = "客户端已不存在，只更新订单状态"
+	} else {
+		nowMs := time.Now().UnixMilli()
+		// 用下单时记录的线路数做均分基数；老订单没有这个字段时才回退到当前线路数。
+		lineCount := order.LineCount
+		if lineCount <= 0 {
+			lineCount = len(refs)
+		}
+		perLine := perLineBytes(order.PlanGb, lineCount)
+		needRestart := false
+		disabled := 0
+		for _, ref := range refs {
+			client := ref.client
+			used := int64(0)
+			if tal, _, err := s.inboundService.GetClientByEmail(client.Email); err == nil && tal != nil {
+				used = tal.Up + tal.Down
+			}
+			newTotal := revokeLineTotal(client.TotalGB, perLine, used)
+			newExpiry := revokeLineExpiry(client.ExpiryTime, order.Days, nowMs)
 
-			newTotal, newExpiry, disable := revokeAdjustment(
-				oldTotal, used, oldExpiry, order.PlanGb, order.Days, nowMs)
-
+			disable := revokeShouldDisable(newTotal, used, newExpiry, nowMs)
 			client.TotalGB = newTotal
 			client.ExpiryTime = newExpiry
 			client.Enable = !disable
+			if disable {
+				disabled++
+			}
 
 			bs, merr := json.Marshal(client)
 			if merr != nil {
 				return nil, merr
 			}
 			stub := &model.Inbound{
-				Id:       traffic.InboundId,
+				Id:       ref.inbound.Id,
 				Settings: fmt.Sprintf(`{"clients":[%s]}`, string(bs)),
 			}
 			var clientId string
-			if inbound, ierr := s.inboundService.GetInbound(traffic.InboundId); ierr == nil && inbound != nil {
-				switch inbound.Protocol {
-				case "trojan":
-					clientId = client.Password
-				case "shadowsocks":
-					clientId = client.Email
-				case "hysteria", "hysteria2":
-					clientId = client.Auth
-				default:
-					clientId = client.ID
-				}
-				if needRestart, uerr := s.inboundService.UpdateInboundClient(stub, clientId); uerr != nil {
-					return nil, fmt.Errorf("扣回流量失败: %v", uerr)
-				} else if needRestart {
-					var xrayService XrayService
-					xrayService.SetToNeedRestart()
-				}
+			switch ref.inbound.Protocol {
+			case "trojan":
+				clientId = client.Password
+			case "shadowsocks":
+				clientId = client.Email
+			case "hysteria", "hysteria2":
+				clientId = client.Auth
+			default:
+				clientId = client.ID
 			}
-
-			// 剩余额度 = 新上限 - 已用（不会为负）
-			left := newTotal - used
-			if left < 0 {
-				left = 0
+			if nr, uerr := s.inboundService.UpdateInboundClient(stub, clientId); uerr != nil {
+				return nil, fmt.Errorf("扣回流量失败: %v", uerr)
+			} else if nr {
+				needRestart = true
 			}
-			summary = fmt.Sprintf("扣回 %dGB / %d 天；该客户端已用 %s，撤销后上限 %s、剩余 %s%s",
-				order.PlanGb, order.Days, humanBytes(used), humanBytes(newTotal), humanBytes(left),
-				map[bool]string{true: "，已停用（额度已扣净）", false: "，仍可正常使用"}[disable])
 		}
+		if needRestart {
+			var xrayService XrayService
+			xrayService.SetToNeedRestart()
+		}
+		summary = fmt.Sprintf("扣回 %dGB/%d 天（%d 条线路，停用 %d 条）", order.PlanGb, order.Days, len(refs), disabled)
 	}
 
 	order.Status = orderRevoked
@@ -842,13 +1091,9 @@ func (s *ShopService) VerifyBufPayNotify(aoid, orderId, orderUid, price, payPric
 	// BufPay 回调里的 order_id 是我们下单时传的 "xxui-13" 这种带前缀的字符串，
 	// 这里必须先把前缀/非数字去掉再转 int —— 之前直接 Atoi 导致回调全部失败，
 	// 只能靠 20 秒轮询补开（表现为 BufPay 后台「已支付(通知失败)」）。
-	rawID := strings.TrimSpace(orderId)
-	if i := strings.LastIndexAny(rawID, "-_"); i >= 0 && i+1 < len(rawID) {
-		rawID = rawID[i+1:]
-	}
-	id, err := strconv.Atoi(rawID)
+	id, err := ParseShopOrderID(orderId)
 	if err != nil {
-		return nil, fmt.Errorf("订单号异常: %s", orderId)
+		return nil, err
 	}
 	order, err := s.GetOrder(id)
 	if err != nil {
@@ -857,7 +1102,37 @@ func (s *ShopService) VerifyBufPayNotify(aoid, orderId, orderUid, price, payPric
 	if !PriceEqual(NormalizePrice(order.Price), payPrice) {
 		return nil, fmt.Errorf("金额不符：订单 ¥%s，实付 ¥%s", NormalizePrice(order.Price), payPrice)
 	}
+	// 订单已经绑定过 BufPay 单号时，回调的 aoid 必须对得上：
+	// 否则拿到任意一笔「金额相同」的真实支付回调，就能把它安到别人未付款的订单上。
+	// aoid 为空的订单（静态码/手工单）跳过这项校验。
+	if order.Aoid != "" && aoid != "" && !strings.EqualFold(order.Aoid, aoid) {
+		return nil, fmt.Errorf("订单号不匹配：订单绑定的支付单号是 %s，回调是 %s", order.Aoid, aoid)
+	}
 	return order, nil
+}
+
+// ParseShopOrderID 把 BufPay 回调里的 "xxui-13" 这类订单号剥成数字 id。
+//
+// 下单时传的是 "xxui-<id>"，回调也原样带回。直接 Atoi 会永远失败，
+// 所以面板、支付回调、对账三处统一走这里，不要再各写一份。
+//
+// 只剥固定前缀，剩下必须全是数字：早先用「最后一个 - 之后的部分」解析，
+// 会让 "-5"、"xxui--5" 这类畸形输入被读成 5。
+func ParseShopOrderID(raw string) (int, error) {
+	s := strings.TrimPrefix(strings.TrimSpace(raw), "xxui-")
+	if s == "" {
+		return 0, fmt.Errorf("订单号异常: %s", raw)
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, fmt.Errorf("订单号异常: %s", raw)
+		}
+	}
+	id, err := strconv.Atoi(s)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("订单号异常: %s", raw)
+	}
+	return id, nil
 }
 
 // AbandonPendingOrder 作废一笔还没付款的订单（支付通道异常时用），
@@ -999,8 +1274,9 @@ func (s *ShopService) ClearOrders() (int64, error) {
 	if err := db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&model.Order{}).Error; err != nil {
 		return 0, err
 	}
-	// 让订单号从 #1 重新开始
-	db.Exec("DELETE FROM sqlite_sequence WHERE name = 'orders'")
+	// 不动 sqlite_sequence：订单号一旦回收，历史备注（「bot订单#7」）、
+	// 支付平台账单、买家手里的旧回执全会指向一笔新单，对账时无法分辨。
+	// 订单号只增不减，清空订单不影响它的连续性。
 	return total, nil
 }
 
@@ -1042,6 +1318,10 @@ func (s *ShopService) ReconcilePendingOrders(bot *Tgbot) {
 	if bot == nil {
 		return
 	}
+	// 先自愈：上一轮开通若被重启/panic 打断，订单会卡在 approving 出不来。
+	// 放在 payMode 判断之前——手工模式下同样需要清理。
+	s.recoverStuckApproving(5 * time.Minute)
+
 	if s.GetPayMode() != "auto" {
 		return
 	}

@@ -2816,6 +2816,17 @@ func (t *Tgbot) UserLoginNotify(username string, password string, ip string, tim
 		return
 	}
 
+	// 回环来源的登录失败一律不推：那是本机进程（部署后的验证脚本、SSH 隧道、
+	// 本机 curl 自检）用错密码，不是外来入侵。放行会让人每次重启面板后都收到
+	// 一条假的「面板登录失败」，把真正的异常掩盖掉。
+	if status == LoginFail {
+		switch strings.Trim(ip, "[]") {
+		case "127.0.0.1", "::1":
+			logger.Debug("忽略回环地址的登录失败通知：", username, " ", ip)
+			return
+		}
+	}
+
 	msg := ""
 	switch status {
 	case LoginSuccess:

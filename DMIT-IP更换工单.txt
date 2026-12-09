@@ -1,0 +1,109 @@
+========================================================
+DMIT 换 IP 工单 —— 直接复制提交
+账号：xiasummer740@gmail.com
+上次免费换 IP：2026-10-28（64.186.242.99 → 69.63.205.35，记录类型 Free Later）
+========================================================
+
+【复制下面 SUBJECT 那一行】
+
+
+IP 69.63.205.35 - all TCP ports blocked from China, ICMP and IPv6 fine (second address, replaced once on Oct 28)
+
+
+【复制下面 BODY 整段，到 END 为止】
+
+Hello,
+
+On October 28 you kindly replaced my IP free of charge (64.186.242.99 -> 69.63.205.35). Twenty days later the same thing has happened again. This time I tested it properly so you can see exactly what is going on.
+
+From my home in mainland China, right now:
+
+- Every TCP port on 69.63.205.35 times out: 22, 80, 443, 2053, 2087, 2096, 8443, 21667, 37087, 38185, 39760, 42720, 8088. All 13 of them.
+
+- Ping to the exact same IP works perfectly: 0% packet loss, 162ms. Traceroute reaches the server in 18 hops with no loss.
+
+- The same server over IPv6 works fine: TCP handshake on port 443 completes in 0.16 seconds.
+
+- From a Los Angeles test host, 11 of 12 ports are open at 0.8ms. The single one that fails (2053) fails because of my own firewall rule, which shows the firewall is working correctly.
+
+So the server is healthy, my firewall is correct, and the route is fine. Only TCP over IPv4 from China is dead. That is IP-level filtering in transit, and there is nothing left for me to fix on my end.
+
+Two things make this different from a routine blocked-IP case:
+
+1. This is the second address in a row. The replacement you gave me on Oct 28 came from 69.63.205.0/24, and that whole /24 now appears to be filtered on the China route. If the next one comes from the same /24, I will be back here in three weeks asking again.
+
+2. The address was already unusable when I received it. I just did not have the test data to prove it until now.
+
+Could you please assign me a new IPv4 from a different /24, free of charge as you did last time? I am happy to run any test you need and send you the full output.
+
+Thank you,
+xia summer
+xiasummer740@gmail.com
+
+========================================================
+END
+========================================================
+
+
+========================================================
+客服要是说"我们这边测一切正常"——回这段
+========================================================
+
+That is expected, and it is exactly the point. I am not reporting a server fault.
+
+Same machine, same minute:
+  China -> 69.63.205.35 over IPv4 TCP : all 13 ports timeout
+  China -> same server over IPv6 TCP   : works, 0.16s handshake
+  USA   -> 69.63.205.35 over IPv4 TCP : 11/12 open at 0.8ms
+
+If the server or my firewall were at fault, the IPv6 test could not pass. If the route were at fault, traceroute would not reach the server with zero loss. Only one path is broken, and only at layer 4, on IPv4, from China. That is what an IP replacement is meant to solve.
+
+I can send a screen recording of all three tests running side by side if that helps.
+
+
+========================================================
+客服要是套用 $5 收费标准——回这段
+========================================================
+
+I understand that is the standard policy for a blocked IP, and I am not disputing it in general.
+
+My case is that this address was unreachable from my region on the day it was delivered, and it is the second one from the same /24. Charging a replacement fee to move me into another address from the same blocked segment does not actually resolve anything - it just restarts the same three-week cycle.
+
+Last time the replacement was issued free (Oct 28). I am asking for the same treatment on the same technical grounds. If that is beyond what you can approve, please escalate to someone who can.
+
+
+========================================================
+要贴证据时——这份实测数据
+========================================================
+
+[1] 中国移动 广东 -> 69.63.205.35 TCP（2026-11-17 13:08:30 UTC+8）
+    22 TIMEOUT / 80 TIMEOUT / 443 TIMEOUT / 2053 TIMEOUT / 2087 TIMEOUT
+    2096 TIMEOUT / 8443 TIMEOUT / 21667 TIMEOUT / 37087 TIMEOUT
+    38185 TIMEOUT / 39760 TIMEOUT / 42720 TIMEOUT / 8088 TIMEOUT
+    => 13/13 timeout，每个 3 秒
+
+[2] 同一客户端、同一时刻 ICMP
+    Sent=8 Received=8 Loss=0% RTT=162ms
+    tracert: hop13 193.41.250.180 158ms -> hop16 10.0.5.50 161ms
+             -> hop18 69.63.205.35 162ms  到达
+
+[3] 家宽 IPv6 -> 同机 443
+    curl https://[2605:52c0:1:ff8:18e6:b1ff:fec1:a885]:443/
+    connect = 0.164787s  => 握手成功
+
+[4] 美国洛杉矶 RackNerd -> 同一 IP
+    RTT 0.8ms
+    22 80 443 2087 2096 8443 21667 37087 38185 39760 42720 => OPEN
+    2053 => FAIL（ufw 仅放行特定来源，符合预期）
+
+[5] 境外 8 节点 443：AZ 131 / IN 168 / IR 277 / NL 219
+    RO 231 / RS 203 / SE 188 / TR 249 — 全部 OPEN
+
+
+========================================================
+提交入口
+========================================================
+
+DMIT 客户中心 -> Support -> Open Ticket
+部门：Technical Support
+主题栏贴 SUBJECT，正文栏贴 BODY 整段。

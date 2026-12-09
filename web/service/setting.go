@@ -180,6 +180,9 @@ var defaultValueMap = map[string]string{
 
 	"shopInboundId": "0",
 
+	// 多线路投放：JSON 数组字符串。空数组表示只走上面的旧单入站配置。
+	"shopInboundIds": "[]",
+
 	"shopDailyLimit": "3",
 
 	"shopLimitIp": "2",
@@ -275,6 +278,15 @@ func (s *SettingService) GetAllSetting() (*entity.AllSetting, error) {
 			fieldV.SetString(value)
 		case bool:
 			fieldV.SetBool(value == "true")
+		case []int:
+			// 数组型配置（如 shopInboundIds）以 JSON 数组字符串存放
+			ids := []int{}
+			if strings.TrimSpace(value) != "" {
+				if err := json.Unmarshal([]byte(value), &ids); err != nil {
+					return err
+				}
+			}
+			fieldV.Set(reflect.ValueOf(ids))
 		default:
 			return common.NewErrorf("unknown field %v type %v", key, t)
 		}
@@ -625,6 +637,33 @@ func (s *SettingService) SetVPSQuotaNotified(v string) error {
 	return s.setString("vpsQuotaNotified", v)
 }
 
+// GetVPSProbeToken 返回外部探针上报用的令牌；为空表示不接受上报。
+func (s *SettingService) GetVPSProbeToken() (string, error) {
+	return s.getString("vpsProbeToken")
+}
+
+// SetVPSProbeToken 保存探针上报令牌。
+func (s *SettingService) SetVPSProbeToken(v string) error {
+	return s.setString("vpsProbeToken", v)
+}
+
+// GetVPSProbeTimeout 返回多少秒收不到探针上报就判定为失联，默认 180。
+func (s *SettingService) GetVPSProbeTimeout() int {
+	if v, err := s.getInt("vpsProbeTimeout"); err == nil && v >= 30 && v <= 3600 {
+		return v
+	}
+	return defaultVPSProbeTimeout
+}
+
+// GetVPSProbeAlertEnabled 返回探针异常要不要推 Telegram，默认关闭。
+// 2026-12-05 起默认关：家宽探针已停，告警只会重复误报。要恢复推送，在 settings 表写 vpsProbeAlertEnable=1。
+func (s *SettingService) GetVPSProbeAlertEnabled() bool {
+	if v, err := s.getBool("vpsProbeAlertEnable"); err == nil {
+		return v
+	}
+	return false
+}
+
 // GetVPSResetDay 返回 VPS 流量重置日；没单独配置时回落到全局默认。
 func (s *SettingService) GetVPSResetDay() (int, error) {
 	if v, err := s.getInt("vpsResetDay"); err == nil && v >= 1 && v <= 31 {
@@ -766,6 +805,15 @@ func (s *SettingService) GetSubJsonMux() (string, error) {
 
 func (s *SettingService) GetSubJsonRules() (string, error) {
 	return s.getString("subJsonRules")
+}
+
+// GetHy2HopPorts 返回 hysteria2 端口跳跃范围（如 "30000-31000"），空表示不输出 ports/hop-interval。
+func (s *SettingService) GetHy2HopPorts() string {
+	v, err := s.getString("hy2HopPorts")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v)
 }
 
 func (s *SettingService) GetDatepicker() (string, error) {
@@ -1013,9 +1061,19 @@ func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, onlyKey
 			continue
 		}
 		fieldV := v.FieldByName(field.Name)
-		value := fmt.Sprint(fieldV.Interface())
-		err := s.saveSetting(key, value)
-		if err != nil {
+		var value string
+		if fieldV.Kind() == reflect.Slice {
+			// 数组型配置按 JSON 存储；fmt.Sprint 会写成 Go 的 "[3 5]" 让读取端解析失败
+			b, err := json.Marshal(fieldV.Interface())
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			value = string(b)
+		} else {
+			value = fmt.Sprint(fieldV.Interface())
+		}
+		if err := s.saveSetting(key, value); err != nil {
 			errs = append(errs, err)
 		}
 	}

@@ -33,17 +33,25 @@
   <a-switch v-model="client.enable" @change="switchEnableClient(record.id, client, $event)"></a-switch>
 </template>
 <template slot="online" slot-scope="text, client, index">
-  <a-popover :overlay-class-name="themeSwitcher.currentTheme">
-    <template slot="content" >
+  <!-- 状态标签下面常显上次在线时间，不用悬停；悬停仍给出完整年月日时分秒 -->
+  <a-tooltip :overlay-class-name="themeSwitcher.currentTheme">
+    <template slot="title">
       {{ i18n "lastOnline" }}: [[ formatLastOnline(client.email) ]]
     </template>
-    <template v-if="client.enable && isClientOnline(client.email)">
-      <a-tag color="green">{{ i18n "online" }}</a-tag>
-    </template>
-    <template v-else>
-      <a-tag>{{ i18n "offline" }}</a-tag>
-    </template>
-  </a-popover>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+      <template v-if="client.enable && isClientOnline(client.email)">
+        <a-tag color="green" style="margin:0">{{ i18n "online" }}</a-tag>
+      </template>
+      <template v-else>
+        <a-tag style="margin:0">{{ i18n "offline" }}</a-tag>
+      </template>
+      <span v-if="formatLastOnlineShort(client.email)"
+            class="last-online-short"
+            style="font-size:11px;line-height:14px;white-space:nowrap;opacity:0.65">
+        [[ formatLastOnlineShort(client.email) ]]
+      </span>
+    </div>
+  </a-tooltip>
 </template>
 <template slot="client" slot-scope="text, client">
   <a-space direction="horizontal" :size="2">

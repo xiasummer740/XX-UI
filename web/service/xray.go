@@ -112,6 +112,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	// 动态限速核心逻辑 - 第一步: 收集所有非零限速值
 	// =================================================================
 	uniqueSpeeds := make(map[int]bool)
+	btAllowEmails := []string{}
 	inbounds, err := s.inboundService.GetAllInbounds()
 	if err != nil {
 		return nil, err
@@ -143,6 +144,10 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 					if dbClient.Email != "" {
 						speedByEmail[dbClient.Email] = dbClient.SpeedLimit
 					}
+				}
+				// 收集允许 BT 的客户端邮箱，用于生成 BT 白名单路由规则
+				if dbClient.AllowBt && dbClient.Email != "" {
+					btAllowEmails = append(btAllowEmails, dbClient.Email)
 				}
 			}
 
@@ -273,6 +278,13 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 
 		inboundConfig := inbound.GenXrayInboundConfig()
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
+	}
+
+	// =================================================================
+	// 动态 BT 白名单：allowBt=true 的客户端跳过全局 bittorrent 屏蔽，直连放行
+	// =================================================================
+	if len(btAllowEmails) > 0 {
+		xrayConfig.RouterConfig = buildBtAllowRouting(xrayConfig.RouterConfig, xrayConfig.OutboundConfigs, btAllowEmails)
 	}
 
 	// =================================================================
@@ -450,4 +462,63 @@ func (s *XrayService) IsNeedRestartAndSetFalse() bool {
 // DidXrayCrash checks if Xray crashed by verifying it's not running and wasn't manually stopped.
 func (s *XrayService) DidXrayCrash() bool {
 	return !s.IsXrayRunning() && !isManuallyStopped.Load()
+}
+
+// buildBtAllowRouting 在 routing 配置里插入 BT 白名单规则：
+// allowBt=true 的客户端，其 bittorrent 流量直连放行（跳过全局 bittorrent→blocked）。
+// 白名单规则插到第一条 bittorrent 规则之前；找不到 bittorrent 规则则追加到末尾。
+func buildBtAllowRouting(routingRaw json_util.RawMessage, outboundsRaw json_util.RawMessage, btAllowEmails []string) json_util.RawMessage {
+	// 找 freedom 出站的 tag 作为放行出口，默认 "direct"
+	freedomTag := "direct"
+	var outbounds []any
+	if err := json.Unmarshal([]byte(outboundsRaw), &outbounds); err == nil {
+		for _, o := range outbounds {
+			if om, ok := o.(map[string]any); ok && om["protocol"] == "freedom" {
+				if t, ok2 := om["tag"].(string); ok2 && t != "" {
+					freedomTag = t
+					break
+				}
+			}
+		}
+	}
+
+	allowRule := map[string]any{
+		"type":        "field",
+		"user":        btAllowEmails,
+		"protocol":    []string{"bittorrent"},
+		"outboundTag": freedomTag,
+	}
+
+	var routing map[string]any
+	if err := json.Unmarshal([]byte(routingRaw), &routing); err != nil {
+		return routingRaw
+	}
+	rules, _ := routing["rules"].([]any)
+	// 插到第一条 bittorrent 规则之前，保证白名单先生效；找不到则放末尾
+	insertIdx := len(rules)
+	for i, r := range rules {
+		rm, ok := r.(map[string]any)
+		if !ok {
+			continue
+		}
+		protos, _ := rm["protocol"].([]any)
+		isBt := false
+		for _, p := range protos {
+			if ps, ok2 := p.(string); ok2 && ps == "bittorrent" {
+				isBt = true
+				break
+			}
+		}
+		if isBt {
+			insertIdx = i
+			break
+		}
+	}
+	rules = append(rules[:insertIdx], append([]any{allowRule}, rules[insertIdx:]...)...)
+	routing["rules"] = rules
+	newRouting, err := json.Marshal(routing)
+	if err != nil {
+		return routingRaw
+	}
+	return json_util.RawMessage(string(newRouting))
 }

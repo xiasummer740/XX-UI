@@ -96,24 +96,21 @@ func (s *SubClashService) GetClash(subId string, host string) (string, string, e
 		}
 	}
 
-	proxyNames := make([]string, 0, len(proxies)+1)
+	proxyNames := make([]string, 0, len(proxies))
 	for _, proxy := range proxies {
 		if name, ok := proxy["name"].(string); ok && name != "" {
 			proxyNames = append(proxyNames, name)
 		}
 	}
-	proxyNames = append(proxyNames, "DIRECT")
+
+	groups, rules := buildClashGroups(proxyNames)
 
 	config := ClashConfig{
-		IPv6:    true,
-		DNS:     map[string]any{"ipv6": true},
-		Proxies: proxies,
-		ProxyGroups: []map[string]any{{
-			"name":    "PROXY",
-			"type":    "select",
-			"proxies": proxyNames,
-		}},
-		Rules: []string{"MATCH,PROXY"},
+		IPv6:        true,
+		DNS:         map[string]any{"ipv6": true},
+		Proxies:     proxies,
+		ProxyGroups: groups,
+		Rules:       rules,
 	}
 
 	finalYAML, err := yaml.Marshal(config)
@@ -312,6 +309,13 @@ func (s *SubClashService) buildHysteriaProxy(inbound *model.Inbound, client mode
 		}
 	}
 
+	// 端口跳跃：若配置了 hy2HopPorts（如 "30000-31000"），输出 ports + hop-interval；
+	// 未配置则保持旧结构，不输出这两项。
+	if hopPorts := s.SubService.settingService.GetHy2HopPorts(); hopPorts != "" {
+		proxy["ports"] = hopPorts
+		proxy["hop-interval"] = 10
+	}
+
 	return proxy
 }
 
@@ -475,4 +479,30 @@ func cloneMap(src map[string]any) map[string]any {
 		dst[k] = v
 	}
 	return dst
+}
+
+// buildClashGroups 按节点名列表生成 proxy-groups 与 rules。
+// 出「自动」(url-test) 组 + 「PROXY」(select，默认选「自动」) 组，
+// 规则追加 GEOIP,CN,DIRECT 走直连，最后 MATCH,PROXY。
+func buildClashGroups(proxyNames []string) ([]map[string]any, []string) {
+	selectProxies := make([]string, 0, len(proxyNames)+2)
+	selectProxies = append(selectProxies, "自动", "DIRECT")
+	selectProxies = append(selectProxies, proxyNames...)
+	groups := []map[string]any{
+		{
+			"name":      "自动",
+			"type":      "url-test",
+			"proxies":   proxyNames,
+			"url":       "https://www.gstatic.com/generate_204",
+			"interval":  300,
+			"tolerance": 50,
+		},
+		{
+			"name":    "PROXY",
+			"type":    "select",
+			"proxies": selectProxies,
+		},
+	}
+	rules := []string{"GEOIP,CN,DIRECT", "MATCH,PROXY"}
+	return groups, rules
 }

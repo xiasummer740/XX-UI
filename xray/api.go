@@ -101,6 +101,11 @@ func (x *XrayAPI) Close() {
 
 // AddInbound adds a new inbound configuration to the Xray core via gRPC.
 func (x *XrayAPI) AddInbound(inbound []byte) error {
+	// API 没 Init 成功时直接报错，别解引用 nil client。
+	// 没有这句时，xray 没起来时增删客户端会直接 panic，面板返回 500。
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray api is not initialized")
+	}
 	client := *x.HandlerServiceClient
 
 	conf := new(conf.InboundDetourConfig)
@@ -123,6 +128,11 @@ func (x *XrayAPI) AddInbound(inbound []byte) error {
 
 // DelInbound removes an inbound configuration from the Xray core by tag.
 func (x *XrayAPI) DelInbound(tag string) error {
+	// API 没 Init 成功时直接报错，别解引用 nil client。
+	// 没有这句时，xray 没起来时增删客户端会直接 panic，面板返回 500。
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray api is not initialized")
+	}
 	client := *x.HandlerServiceClient
 	_, err := client.RemoveInbound(context.Background(), &command.RemoveInboundRequest{
 		Tag: tag,
@@ -240,6 +250,11 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 		return nil
 	}
 
+	// API 没 Init 成功时直接报错，别解引用 nil client。
+	// 没有这句时，xray 没起来时增删客户端会直接 panic，面板返回 500。
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray api is not initialized")
+	}
 	client := *x.HandlerServiceClient
 
 	_, err = client.AlterInbound(context.Background(), &command.AlterInboundRequest{
@@ -256,6 +271,11 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 
 // RemoveUser removes a user from an inbound in the Xray core by email.
 func (x *XrayAPI) RemoveUser(inboundTag, email string) error {
+	// 和其他方法保持一致：API 还没 Init 成功时直接报错，不要解引用 nil 的 client。
+	// 之前这里没有检查，xray 没起来时编辑客户端会直接 panic（面板 500）。
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray api is not initialized")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mymmrac/telego"
@@ -654,11 +655,19 @@ func (t *Tgbot) buildClashURL(email string) (string, error) {
 }
 
 // clientEmailByChatId 按 Telegram 用户 ID 找到他的客户端 email。
+// 多线路时优先返回主线路 email（tg<chatId>，不带 -N 后缀），其 subId 跨线路共用，订阅里能一次带出全部节点。
 func (t *Tgbot) clientEmailByChatId(chatId int64) string {
 	traffics, err := t.inboundService.GetClientTrafficTgBot(chatId)
 	if err != nil || len(traffics) == 0 {
 		return ""
 	}
+	base := fmt.Sprintf("tg%d", chatId)
+	for _, tr := range traffics {
+		if tr.Email == base {
+			return tr.Email
+		}
+	}
+	// 兜底：老数据可能没有主线路 email，返回任意一条
 	return traffics[0].Email
 }
 
@@ -1076,23 +1085,43 @@ func shopNotifyAdminsCancel(order *model.Order) {
 		order.Id, order.PlanGb, cycleLabel(order.Cycle), formatPrice(order.Price), order.TgName))
 }
 
-// NotifyShopSuspiciousNotify 收到回调但签名对不上时，兜底提醒管理员手动确认。
+// 可疑回调提醒的限频表：同一订单 10 分钟内只提醒一次，避免被刷屏顶掉真告警。
+var (
+	suspiciousNotifyMu sync.Mutex
+	suspiciousNotifyAt = map[int]int64{}
+)
+
+// NotifyShopSuspiciousNotify 收到回调但签名对不上时，兜底提醒管理员人工核对。
 // （比如 BufPay 改了签名规则，钱是真的到了，不能因为验签失败就丢单）
+//
+// 这里故意不带「一键开通」按钮：这个回调本身是未验证的，谁都能构造出来，
+// 带按钮等于把「手滑开通」变成一条可以被外部反复触发的路径。
+// 需要开通时去面板的订单页操作，那边会重新校验金额和订单状态。
 func (t *Tgbot) NotifyShopSuspiciousNotify(order *model.Order, detail string) {
-	kb := tu.InlineKeyboard(
-		tu.InlineKeyboardRow(
-			tu.InlineKeyboardButton("✅ 确认到账并开通").WithCallbackData(fmt.Sprintf("shop_ok %d", order.Id)),
-			tu.InlineKeyboardButton("❌ 拒绝").WithCallbackData(fmt.Sprintf("shop_no %d", order.Id)),
-		),
-	)
+	if order == nil {
+		return
+	}
+	now := time.Now().Unix()
+	suspiciousNotifyMu.Lock()
+	if last, ok := suspiciousNotifyAt[order.Id]; ok && now-last < 600 {
+		suspiciousNotifyMu.Unlock()
+		return
+	}
+	// 顺手控制表大小：条目不会超过在途订单量级，超了就整体重置。
+	if len(suspiciousNotifyAt) > 2000 {
+		suspiciousNotifyAt = map[int]int64{}
+	}
+	suspiciousNotifyAt[order.Id] = now
+	suspiciousNotifyMu.Unlock()
+
 	t.SendMsgToTgbotAdmins(fmt.Sprintf(
 		"⚠️ <b>收到到账回调，但签名没对上</b>\n\n"+
-			"订单 #%d　%d GB · %s\n金额：¥%s（实付 ¥%s）\n买家：%s\n\n"+
-			"<b>钱大概率是真的到了</b>，只是 BufPay 的签名规则和预期不一致。\n"+
-			"确认无误就点下面的按钮开通 👇\n\n"+
+			"订单 #%d　%d GB · %s\n金额：¥%s　买家：%s\nBufPay 单号：%s\n\n"+
+			"<b>先别开通。</b>这条回调无法证明钱真的到了（任何人都能构造）。\n"+
+			"请到 BufPay 后台核对上面这个单号是否真收到款，再在面板「订单」页手动开通。\n\n"+
 			"<i>原始参数：%s</i>",
 		order.Id, order.PlanGb, cycleLabel(order.Cycle),
-		formatPrice(order.Price), "", order.TgName, detail), kb)
+		formatPrice(order.Price), order.TgName, order.Aoid, detail))
 }
 
 // PingAdminsPendingOrder 把「买家说付好了但还没到账」的订单推给管理员，一键开通。

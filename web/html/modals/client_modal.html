@@ -6,9 +6,18 @@
     :class="themeSwitcher.currentTheme"
     :ok-text="clientModal.okText" cancel-text='{{ i18n "close" }}'>
     <template v-if="isEdit">
+        <!-- 这里原来的文案是「Account is (Expired|Traffic Ended) And Disabled」，
+             但判断条件只看过期/超量，不看开关，于是出现「红字说已禁用、下面开关还是绿的」。
+             实际状态是：服务端已把该用户从 xray 里移除（连不上），
+             入站配置里的 enable 开关则可能仍是开启——所以分开说。 -->
         <a-tag v-if="isExpiry || isTrafficExhausted" color="red"
-            :style="{ marginBottom: '10px', display: 'block', textAlign: 'center' }">Account
-            is (Expired|Traffic Ended) And Disabled</a-tag>
+            :style="{ marginBottom: '10px', display: 'block', textAlign: 'center' }">
+            <template v-if="isExpiry && isTrafficExhausted">已过期，且流量已用尽</template>
+            <template v-else-if="isExpiry">已过期</template>
+            <template v-else>流量已用尽</template>
+            —— 服务端已断开<template
+                v-if="clientModal.clientStats && clientModal.clientStats.enable">；下方“启用”开关仍为开启，可手动关闭</template>
+        </a-tag>
     </template>
     {{template "form/client"}}
 </a-modal>

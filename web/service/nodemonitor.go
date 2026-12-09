@@ -63,6 +63,18 @@ func probeInbound(ib *model.Inbound) (bool, string) {
 		return true, ""
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", ib.Port)
+
+	// hysteria / tuic / wireguard 只监听 UDP。对它们做 TCP 握手必然
+	// connection refused，会把健康入站刷成「连续 N 次探测失败」并在
+	// TG 里反复告警（2026-11-26 大妈-US:8444 累到 1431 次）。
+	// 这类协议改判「UDP 端口上有没有进程在收包」。
+	if udpNeededForProtocol(string(ib.Protocol)) {
+		if udpPortBound(ib.Port) {
+			return true, ""
+		}
+		return false, "UDP 端口无监听"
+	}
+
 	stream := map[string]any{}
 	if strings.TrimSpace(ib.StreamSettings) != "" {
 		_ = json.Unmarshal([]byte(ib.StreamSettings), &stream)

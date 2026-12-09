@@ -1,0 +1,23 @@
+{
+  "name": "XX-UI · 在线列常显上次在线时间（免悬停）",
+  "base": "http://127.0.0.1:22000",
+  "steps": [
+    { "goto": "/", "label": "打开面板" },
+    { "eval": "fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'username=admin&password=admin'}).then(r=>r.json()).then(j=>j.success===true)", "label": "fetch 登录" },
+    { "wait": 800, "label": "等 session 建立" },
+    { "goto": "/panel/inbounds", "label": "进入入站列表" },
+    { "wait": 2500, "label": "等表格渲染" },
+    { "eval": "(() => document.querySelectorAll('.ant-table-row-expand-icon').length)()", "label": "探测展开图标数量" },
+    { "eval": "(() => { const e=document.querySelector('.ant-table-row-expand-icon'); if(!e) return 'NO_ICON'; e.click(); return 'CLICKED'; })()", "label": "展开第一个入站的客户列表" },
+    { "wait": 1500, "label": "等客户行渲染" },
+    { "eval": "(() => document.querySelectorAll('.last-online-short').length)()", "label": "统计常显时间元素数量" },
+    { "eval": "(() => [...document.querySelectorAll('.last-online-short')].map(e=>e.textContent.trim()))()", "label": "读取常显时间文本" },
+    { "waitFor": ".last-online-short", "label": "断言常显时间元素已渲染（不悬停即出现）" },
+    { "eval": "(() => { const e=document.querySelector('.last-online-short'); const r=e.getBoundingClientRect(); return r.width>0 && r.height>0; })()", "label": "断言元素有实际尺寸（真可见）" },
+    { "expect": "11-29 16:09", "label": "断言显示 11-29 16:09" },
+    { "check": "入站页体检", "settle": 1000 },
+    { "eval": "(() => { const e=document.querySelector('.last-online-short'); e.scrollIntoView({block:'center'}); return true; })()", "label": "滚动到在线列" },
+    { "wait": 600, "label": "等滚动稳定" },
+    { "shot": "01-online-column.png", "label": "截图留证" }
+  ]
+}

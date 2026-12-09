@@ -104,6 +104,9 @@ class AllSetting {
     this.mailBackupCompress = false;
     this.mailBackupEveryDays = 1;
         this.shopInboundId = 0;
+        // 多线路投放：勾几个入站，就在几条线路上各开一个客户端，总流量按线路数均分。
+        // 不声明的话设置页保存时会是 undefined，后端收到空值等于清空配置。
+        this.shopInboundIds = [];
         this.shopDailyLimit = 3;
         this.shopLimitIp = 2;
 

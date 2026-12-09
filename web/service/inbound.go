@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -206,6 +207,24 @@ func (s *InboundService) contains(slice []string, str string) bool {
 		}
 	}
 	return false
+}
+
+// applyClientExtraFields 把不属 Xray client schema 的扩展字段写回 settings 里的 client map。
+//
+// speedLimit / allowBt 是面板自己加的（见 database/model/model.go），Xray 不认这两个 key，
+// 所以 GetClients 把它们解析成 struct 字段之后，保存时必须手动写回去，否则一存就丢。
+// 关闭时用 delete 而不是留 false：老配置里残留的 true 会让人误判白名单状态。
+func applyClientExtraFields(cm map[string]any, c model.Client) {
+	if c.SpeedLimit > 0 {
+		cm["speedLimit"] = c.SpeedLimit
+	} else {
+		delete(cm, "speedLimit")
+	}
+	if c.AllowBt {
+		cm["allowBt"] = true
+	} else {
+		delete(cm, "allowBt")
+	}
 }
 
 func (s *InboundService) checkEmailsExistForClients(clients []model.Client) (string, error) {
@@ -484,6 +503,13 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	// “入站在跑、客户端却连不上”。失败不影响入站创建。
 	s.openFirewallForInboundPort(inbound)
 
+	// 新建入站后延迟触发一轮真实探测：新建的入站没有历史探测结果，面板会一直
+	// 显示“待测”，等到下一个 10 分钟周期才更新。给 xray 一点启动时间再探测。
+	go func() {
+		time.Sleep(3 * time.Second)
+		s.RunNodeProbes(true)
+	}()
+
 	return inbound, needRestart, err
 }
 
@@ -530,7 +556,12 @@ func (s *InboundService) DelInbound(id int) (bool, error) {
 		}
 	}
 
-	return needRestart, db.Delete(model.Inbound{}, id).Error
+	err = db.Delete(model.Inbound{}, id).Error
+	if err == nil {
+		// 入站没了，顺手收掉它独占的防火墙放行规则（四道闸见 firewall.go）
+		s.closeFirewallForInboundPort(inbound)
+	}
+	return needRestart, err
 }
 
 func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
@@ -710,6 +741,13 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if err != nil {
 		return inbound, needRestart, err
 	}
+
+	// 编辑入站后延迟触发一轮真实探测，让端口/协议/地址改动尽快反映到面板。
+	go func() {
+		time.Sleep(3 * time.Second)
+		s.RunNodeProbes(true)
+	}()
+
 	return inbound, needRestart, nil
 }
 
@@ -895,12 +933,8 @@ func (s *InboundService) AddInboundClient(data *model.Inbound) (bool, error) {
 				cm["created_at"] = nowTs
 			}
 			cm["updated_at"] = nowTs
-			// 持久化 speedLimit 字段
-			if clients[i].SpeedLimit > 0 {
-				cm["speedLimit"] = clients[i].SpeedLimit
-			} else {
-				delete(cm, "speedLimit")
-			}
+			// speedLimit / allowBt 不在 Xray 的 client schema 里，得手写回 JSON。
+			applyClientExtraFields(cm, clients[i])
 			interfaceClients[i] = cm
 		}
 	}
@@ -1387,12 +1421,8 @@ func (s *InboundService) UpdateInboundClient(data *model.Inbound, clientId strin
 			if oldMap, okOld := settingsClients[clientIndex].(map[string]any); okOld {
 				RecordSubIDHistory(oldMap, newMap)
 			}
-			// 持久化 speedLimit 字段
-			if clients[0].SpeedLimit > 0 {
-				newMap["speedLimit"] = clients[0].SpeedLimit
-			} else {
-				delete(newMap, "speedLimit")
-			}
+			// speedLimit / allowBt 不在 Xray 的 client schema 里，得手写回 JSON。
+			applyClientExtraFields(newMap, clients[0])
 			interfaceClients[0] = newMap
 		}
 	}
@@ -1440,7 +1470,9 @@ func (s *InboundService) UpdateInboundClient(data *model.Inbound, clientId strin
 		}
 	}
 	needRestart := false
-	if len(oldEmail) > 0 {
+	// p 为 nil 表示 xray 进程对象还没建起来（二进制缺失、刚重启）。
+	// 这时候没有活动连接可踢，也不能调 API；标记需要重启即可。
+	if len(oldEmail) > 0 && p != nil {
 		s.xrayApi.Init(p.GetAPIPort())
 		if oldClients[clientIndex].Enable {
 			err1 := s.xrayApi.RemoveUser(oldInbound.Tag, oldEmail)
@@ -4206,6 +4238,10 @@ type InboundHealth struct {
 	// 已排除监听套接字；v4-mapped 地址计入 ConnV4）
 	ConnV4 int `json:"connV4"`
 	ConnV6 int `json:"connV6"`
+	// UDP 维度：QUIC 类协议（hysteria2/tuic）在内核里没有「已建立连接」，
+	// 只能标出该协议族上有没有 UDP 套接字在收包。
+	UdpV4 bool `json:"udpV4"`
+	UdpV6 bool `json:"udpV6"`
 }
 
 // CheckInboundHealth 批量返回入站健康状态，ids 为空表示全部。
@@ -4246,12 +4282,12 @@ func (s *InboundService) CheckInboundHealth(ids []int) ([]InboundHealth, error) 
 			continue
 		}
 		wg.Add(1)
-		go func(i, port int) {
+		go func(i, port int, proto model.Protocol) {
 			defer wg.Done()
 			limit <- struct{}{}
 			defer func() { <-limit }()
-			listening[i] = s.isLocalPortListeningCached(port)
-		}(i, inbounds[i].Port)
+			listening[i] = s.isLocalPortListeningCached(port, proto)
+		}(i, inbounds[i].Port, inbounds[i].Protocol)
 	}
 	wg.Wait()
 
@@ -4274,6 +4310,8 @@ func (s *InboundService) CheckInboundHealth(ids []int) ([]InboundHealth, error) 
 		if st := connFamilies[ib.Port]; st != nil {
 			h.ConnV4 = st.V4
 			h.ConnV6 = st.V6
+			h.UdpV4 = st.UdpV4
+			h.UdpV6 = st.UdpV6
 		}
 		result = append(result, h)
 	}
@@ -4295,7 +4333,7 @@ type portProbeState struct {
 }
 
 // isLocalPortListeningCached 带短缓存地探测本机端口是否在监听。
-func (s *InboundService) isLocalPortListeningCached(port int) bool {
+func (s *InboundService) isLocalPortListeningCached(port int, protocol model.Protocol) bool {
 	portProbeCacheMu.Lock()
 	if state, ok := portProbeCache[port]; ok && time.Since(state.at) < portProbeTTL {
 		portProbeCacheMu.Unlock()
@@ -4303,7 +4341,7 @@ func (s *InboundService) isLocalPortListeningCached(port int) bool {
 	}
 	portProbeCacheMu.Unlock()
 
-	listening := s.isLocalPortListening(port)
+	listening := s.isLocalPortListeningProto(port, protocol)
 
 	portProbeCacheMu.Lock()
 	portProbeCache[port] = portProbeState{listening: listening, at: time.Now()}
@@ -4311,7 +4349,7 @@ func (s *InboundService) isLocalPortListeningCached(port int) bool {
 	return listening
 }
 
-// isLocalPortListening 检测本机是否有进程在监听该端口。
+// isLocalPortListening 检测本机是否有进程在监听该 TCP 端口。
 func (s *InboundService) isLocalPortListening(port int) bool {
 	if port <= 0 {
 		return false
@@ -4322,6 +4360,49 @@ func (s *InboundService) isLocalPortListening(port int) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// isLocalPortListeningProto 按协议族检测本机端口是否在监听。
+// 纯 UDP 协议（wireguard / hysteria）没有 TCP 监听，TCP dial 永远失败，
+// 必须改读内核 UDP 套接字表判断端口是否被绑定。
+func (s *InboundService) isLocalPortListeningProto(port int, protocol model.Protocol) bool {
+	if port <= 0 {
+		return false
+	}
+	if isUDPProtocol(protocol) {
+		return udpPortBound(port)
+	}
+	return s.isLocalPortListening(port)
+}
+
+// isUDPProtocol 报告该协议是否只走 UDP 监听（无 TCP 监听）。
+func isUDPProtocol(p model.Protocol) bool {
+	return p == model.WireGuard || model.IsHysteria(p)
+}
+
+// udpPortBound 读 /proc/net/udp 与 /proc/net/udp6 判断本机是否有进程绑定该 UDP 端口。
+// 端口在表中以大写 hex 出现（如 8444 → "20FC"），比较时忽略大小写。
+func udpPortBound(port int) bool {
+	hexPort := fmt.Sprintf("%04X", port)
+	for _, f := range []string{"/proc/net/udp", "/proc/net/udp6"} {
+		bs, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(bs), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			local := fields[1] // local_address = IP:PORT
+			if idx := strings.LastIndex(local, ":"); idx >= 0 {
+				if strings.EqualFold(local[idx+1:], hexPort) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // CheckRemotePort checks TCP connectivity to a remote host:port and returns status + latency in milliseconds.

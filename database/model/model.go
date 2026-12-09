@@ -169,6 +169,8 @@ type Client struct {
 
 	// SpeedLimit 限制该用户的最大上传/下载速度，单位 KB/s，0 表示不限速
 	SpeedLimit int `json:"speedLimit" form:"speedLimit"`
+	// AllowBt 允许该客户端使用 BT 流量。true = 跳过全局 bittorrent 屏蔽，走直连出站；false/缺省 = 受全局 BT 屏蔽约束
+	AllowBt bool `json:"allowBt" form:"allowBt"`
 
 	Flow       string `json:"flow,omitempty"`               // Flow control (XTLS)
 	Auth       string `json:"auth,omitempty"`               // Auth password (Hysteria)
@@ -218,6 +220,10 @@ type Order struct {
 	HandledAt   int64   `json:"handledAt" form:"handledAt"`
 	HandledBy   int64   `json:"handledBy" form:"handledBy"`    // 处理该订单的管理员
 	Aoid        string  `json:"aoid" form:"aoid" gorm:"index"` // BufPay 订单号，用于主动查单对账
+	// LineCount 是开通这一单时使用的线路数（下单那一刻投放入站的个数）。
+	// 撤销要按「当时均分的基数」扣回，而不是按撤销时用户还有几条线路——
+	// 管理员后来加/减了投放线路，两者就不相等，扣多扣少都会算错账。
+	LineCount int `json:"lineCount" form:"lineCount" gorm:"default:0"`
 }
 
 // ShopNotice 记录已经给买家发过的提醒（流量快用完 / 快到期），避免重复轰炸。

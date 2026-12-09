@@ -128,11 +128,12 @@
       </a-setting-list-item>
 
       <a-setting-list-item paddings="small">
-        <template #title>投放到哪个入站</template>
-        <template #description>买家付款后，机器人会在这个入站上新建一个客户端（email 形如 tg&lt;用户ID&gt;）。建议单独建一个「店铺专用」入站。</template>
+        <template #title>投放到哪些入站（可多选）</template>
+        <template #description>买家付款后，机器人在选中的每个入站上各新建一个客户端（email 形如 tg&lt;用户ID&gt;，第二条起加 -2、-3 后缀），总流量按线路数均分。只选一个就是单线路；都不选则回退到下面的旧单线路设置。</template>
         <template #control>
-          <a-select v-model="allSetting.shopInboundId" :dropdown-class-name="themeSwitcher.currentTheme"
-            :style="{ width: '100%' }" placeholder="选择入站">
+          <a-select v-model="allSetting.shopInboundIds" mode="multiple" allow-clear
+            :dropdown-class-name="themeSwitcher.currentTheme"
+            :style="{ width: '100%' }" placeholder="选择入站（可多选）">
             <a-select-option v-for="ib in shopInbounds" :key="ib.id" :value="ib.id">
               #[[ ib.id ]] 端口 [[ ib.port ]] · [[ ib.remark || ib.protocol ]]
             </a-select-option>

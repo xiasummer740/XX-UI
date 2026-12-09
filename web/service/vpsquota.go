@@ -28,6 +28,11 @@ type VPSUsageInbound struct {
 }
 
 // VPSUsage 描述整台 VPS 当前计费周期的流量使用情况。
+//
+// 两套口径并存，别混：
+//   - UsedBytes  = 面板入站统计（Xray 转发的双向字节），历史累计、跨周期不清零，只作参考；
+//   - RealUsedBytes = 整机网卡（/proc/net/dev 差分），按 vpsResetDay 归零，与厂商后台同口径，
+//     顶部「套餐用量」和阈值提醒都用它。
 type VPSUsage struct {
 	QuotaBytes int64             `json:"quotaBytes"` // 套餐额度（字节），0 表示未配置
 	QuotaGB    float64           `json:"quotaGB"`
@@ -40,6 +45,18 @@ type VPSUsage struct {
 	Thresholds []int             `json:"thresholds"`
 	Notified   []int             `json:"notified"`
 	Inbounds   []VPSUsageInbound `json:"inbounds"`
+
+	// 整机网卡口径（真实用量）
+	RealRxBytes   int64    `json:"realRxBytes"`
+	RealTxBytes   int64    `json:"realTxBytes"`
+	RealBaseBytes int64    `json:"realBaseBytes"` // 官网校准补偿（统计起点之前的历史部分）
+	RealUsedBytes int64    `json:"realUsedBytes"`
+	RealSince     int64    `json:"realSince"`  // 这一轮统计的起始时刻（秒）
+	RealSource    string   `json:"realSource"` // "netdev"：来自 /proc/net/dev
+	NetIfaces     string   `json:"netIfaces"`
+	RealPercent   float64  `json:"realPercent"`
+	RealOK        bool     `json:"realOk"`
+	Warnings      []string `json:"warnings"`
 }
 
 // ResetDayOf（1-31）在指定月份的日期，遇到小月自动收敛到当月最后一天。
@@ -143,8 +160,44 @@ func (s *InboundService) GetVPSUsage() (*VPSUsage, error) {
 	}
 	sort.Slice(usage.Inbounds, func(i, j int) bool { return usage.Inbounds[i].Used > usage.Inbounds[j].Used })
 
+	// 整机网卡口径：这才是厂商后台那个数。取不到（非 Linux / 权限）就明确标出来，
+	// 退回入站口径并提示，别让人拿两个不同口径的数对比。
+	if rx, tx, base, since, ifaces, err := GetVPSNetUsage(); err == nil {
+		usage.RealRxBytes = rx
+		usage.RealTxBytes = tx
+		usage.RealBaseBytes = base
+		usage.RealUsedBytes = rx + tx + base
+		usage.RealSince = since
+		usage.NetIfaces = ifaces
+		usage.RealSource = "netdev"
+		usage.RealOK = true
+		if since < start.Unix() {
+			usage.RealSince = start.Unix()
+		}
+	} else {
+		usage.Warnings = append(usage.Warnings, "整机网卡流量不可用（"+err.Error()+"），当前显示的是入站统计口径")
+	}
+
+	// 百分比以真实口径为准；没有真实数据才退回入站合计
 	if usage.QuotaBytes > 0 {
-		usage.Percent = float64(usage.UsedBytes) / float64(usage.QuotaBytes) * 100
+		if usage.RealOK {
+			usage.RealPercent = float64(usage.RealUsedBytes) / float64(usage.QuotaBytes) * 100
+			usage.Percent = usage.RealPercent
+		} else {
+			usage.Percent = float64(usage.UsedBytes) / float64(usage.QuotaBytes) * 100
+			usage.RealPercent = usage.Percent
+		}
+	}
+	// 刚部署/刚进周期时真实计数从 0 起算，看起来会「突然变小」——说清楚原因。
+	// 已经用厂商后台的数值校准过（RealBaseBytes>0）就不用再提示了。
+	if usage.RealOK && usage.RealBaseBytes == 0 && usage.RealSince > start.Unix() && usage.RealUsedBytes < usage.UsedBytes {
+		usage.Warnings = append(usage.Warnings,
+			"整机流量从 "+time.Unix(usage.RealSince, 0).Format("01-02 15:04")+" 开始累计（此前没有采样记录），首日数值会偏小；"+
+				"可在「VPS 配置」里填入厂商后台显示的已用流量做一次性校准")
+	}
+	if usage.RealOK && usage.RealBaseBytes > 0 {
+		usage.Warnings = append(usage.Warnings,
+			"已按厂商后台数值校准，其中 "+formatGB(usage.RealBaseBytes)+" 属于本地开始采样之前的历史部分")
 	}
 	usage.Notified = s.loadQuotaNotified(start)
 	return usage, nil

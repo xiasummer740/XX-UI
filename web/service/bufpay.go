@@ -197,6 +197,10 @@ func trimForLog(s string, n int) string {
 // BufPay 文档写的是 md5(aoid+order_id+order_uid+price+pay_price+secret)，
 // 但实测按原样拼接经常对不上（金额格式、字段差异都可能），
 // 所以这里把几种常见写法都试一遍，命中任意一种就认为合法。
+//
+// 安全前提：下面每一个候选都必须带 secret。曾经有过一个「不带 secret」的候选
+// 用来排查签名对不上的问题，那等于 md5(公开字段)，任何人都能自算签名通过验签，
+// 已删除，不要再加回来。（见 .dsh-switchman/review-2026-11-29.md P0-1）
 func (s *BufPayService) VerifyNotify(secret, aoid, orderId, orderUid, price, payPrice, sign string) bool {
 	secret = strings.TrimSpace(secret)
 	sign = strings.TrimSpace(sign)
@@ -223,7 +227,6 @@ func (s *BufPayService) VerifyNotify(secret, aoid, orderId, orderUid, price, pay
 				s.sign(orderId, orderUid, p, pp, secret),
 				s.sign(aoid, orderId, orderUid, pp, secret),
 				s.sign(aoid, orderUid, p, pp, secret),
-				s.sign(aoid, orderId, orderUid, p, pp),
 			} {
 				if strings.EqualFold(cand, sign) {
 					return true

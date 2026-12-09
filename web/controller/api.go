@@ -86,6 +86,10 @@ func (a *APIController) initRouter(g *gin.RouterGroup, customGeo *service.Custom
 	g.POST("/panel/api/shop/bufpay/notify", a.shopController.BufPayNotify)
 	// 自建第四方收款的回调：同样免登录，靠 MD5 签名校验
 	g.POST("/panel/api/shop/selfpay/notify", a.shopController.SelfPayNotify)
+
+	// 家宽侧探针上报：探针没有登录态，靠 X-Probe-Token 认。
+	// 由它上报「业务端口通不通」，面板据此判定 IP/TCP 是否被封锁。
+	g.POST("/panel/api/inbounds/vpsProbe", a.inboundController.VPSProbeReport)
 }
 
 // BackuptoTgbot sends a backup of the panel data to Telegram bot admins.

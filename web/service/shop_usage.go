@@ -34,76 +34,96 @@ func (s *ShopService) NotifyClientUsageAndExpiry(bot *Tgbot) {
 	if bot == nil || !s.GetUsageNotifyEnabled() {
 		return
 	}
-	inboundId := s.GetShopInboundID()
-	if inboundId <= 0 {
-		return
-	}
-	inbound, err := s.inboundService.GetInbound(inboundId)
-	if err != nil || inbound == nil {
+	inboundIds := s.GetShopInboundIDs()
+	if len(inboundIds) == 0 {
 		return
 	}
 
-	var settings struct {
-		Clients []model.Client `json:"clients"`
+	// 按 chatId 汇总：同一用户多条线路合并统计，避免每条线路各发一次提醒。
+	type userAgg struct {
+		chatId int64
+		email  string // 主线路基名，用作冷却去重键
+		used   int64
+		total  int64
+		expiry int64 // 取各线路最早到期时间
 	}
-	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
-		return
+	aggs := map[int64]*userAgg{}
+
+	for _, inboundId := range inboundIds {
+		inbound, err := s.inboundService.GetInbound(inboundId)
+		if err != nil || inbound == nil {
+			continue
+		}
+		var settings struct {
+			Clients []model.Client `json:"clients"`
+		}
+		if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+			continue
+		}
+		for _, client := range settings.Clients {
+			if client.Email == "" {
+				continue
+			}
+			chatId := client.TgID
+			if chatId == 0 {
+				chatId = chatIdFromEmail(client.Email)
+			}
+			if chatId == 0 {
+				continue // 不是商店卖的客户端，不管
+			}
+			a, ok := aggs[chatId]
+			if !ok {
+				a = &userAgg{chatId: chatId, email: shopClientBaseEmail(client.Email)}
+				aggs[chatId] = a
+			}
+			if tal, _, err := s.inboundService.GetClientByEmail(client.Email); err == nil && tal != nil {
+				a.used += tal.Up + tal.Down
+			}
+			a.total += client.TotalGB
+			if client.ExpiryTime > 0 && (a.expiry == 0 || client.ExpiryTime < a.expiry) {
+				a.expiry = client.ExpiryTime
+			}
+		}
 	}
 
 	now := time.Now()
-	for _, client := range settings.Clients {
-		if client.Email == "" {
-			continue
-		}
-		chatId := client.TgID
-		if chatId == 0 {
-			chatId = chatIdFromEmail(client.Email)
-		}
-		if chatId == 0 {
-			continue // 不是商店卖的客户端，不管
-		}
-
-		used := int64(0)
-		if tal, _, err := s.inboundService.GetClientByEmail(client.Email); err == nil && tal != nil {
-			used = tal.Up + tal.Down
-		}
-
+	for _, a := range aggs {
 		// 1) 到期相关
-		if client.ExpiryTime > 0 {
-			expireAt := time.UnixMilli(client.ExpiryTime)
+		if a.expiry > 0 {
+			expireAt := time.UnixMilli(a.expiry)
 			daysLeft := int(expireAt.Sub(now).Hours() / 24)
 			switch {
 			case expireAt.Before(now):
-				s.sendShopNotice(bot, chatId, client.Email, shopNoticeExpired, func() string {
+				s.sendShopNotice(bot, a.chatId, a.email, shopNoticeExpired, func() string {
 					return fmt.Sprintf("⌛ <b>流量已到期</b>\n\n你的 <b>%s</b> 已于 <b>%s</b> 到期，节点已经停了。\n\n"+
 						"发 <b>/buy</b> 续一次，立刻恢复 ✅\n<i>续期是叠加的，提前续不影响你现在用。</i>",
-						shopPlanLabel(client.TotalGB), expireAt.Format("01-02 15:04"))
+						shopPlanLabel(a.total), expireAt.Format("01-02 15:04"))
 				}())
 			case daysLeft <= 3:
-				s.sendShopNotice(bot, chatId, client.Email, shopNoticeExpiring, func() string {
+				s.sendShopNotice(bot, a.chatId, a.email, shopNoticeExpiring, func() string {
 					return fmt.Sprintf("⏰ <b>还有 %d 天到期</b>\n\n你的 <b>%s</b> 会在 <b>%s</b> 到期，到期后节点自动停用。\n\n"+
 						"发 <b>/buy</b> 就能续，续的时间会往后叠加 💡",
-						maxInt(daysLeft, 1), shopPlanLabel(client.TotalGB), expireAt.Format("01-02 15:04"))
+						maxInt(daysLeft, 1), shopPlanLabel(a.total), expireAt.Format("01-02 15:04"))
 				}())
 			}
 		}
 
 		// 2) 流量相关
-		if client.TotalGB > 0 {
-			percent := int(used * 100 / client.TotalGB)
+		if a.total > 0 {
+			percent := int(a.used * 100 / a.total)
 			switch {
-			case used >= client.TotalGB:
-				s.sendShopNotice(bot, chatId, client.Email, shopNoticeUsage100, func() string {
+			case a.used >= a.total:
+				s.sendShopNotice(bot, a.chatId, a.email, shopNoticeUsage100, func() string {
 					return fmt.Sprintf("🛑 <b>流量用完了</b>\n\n你的 <b>%s</b> 已经用满 <b>%.0f GB</b>，节点已暂停。\n\n"+
 						"发 <b>/buy</b> 续一次，马上恢复 ✅",
-						shopPlanLabel(client.TotalGB), float64(used)/1024/1024/1024)
+						shopPlanLabel(a.total), float64(a.used)/1024/1024/1024)
 				}())
 			case percent >= 80:
-				s.sendShopNotice(bot, chatId, client.Email, shopNoticeUsage80, func() string {
+				s.sendShopNotice(bot, a.chatId, a.email, shopNoticeUsage80, func() string {
 					return fmt.Sprintf("📊 <b>流量快用完了</b>\n\n你的 <b>%s</b> 已经用了 <b>%d%%</b>（%.1f / %.0f GB）。\n\n"+
 						"用完会被暂停，续费是<b>叠加</b>的，不会浪费 📈\n发 <b>/buy</b> 直接续。",
-						shopPlanLabel(client.TotalGB), percent,
-						float64(used)/1024/1024/1024, float64(client.TotalGB)/1024/1024/1024)
+						shopPlanLabel(a.total), percent,
+						float64(a.used)/1024/1024/1024, float64(a.total)/1024/1024/1024)
 				}())
 			}
 		}
@@ -144,13 +164,13 @@ func (s *ShopService) GetUsageNotifyEnabled() bool {
 	return v != "false" && v != "0" && v != "off"
 }
 
-// chatIdFromEmail 从 tg<用户ID> 这种 email 里还原 Telegram 用户 ID。
+// chatIdFromEmail 从 tg<用户ID> 或 tg<用户ID>-N（多线路后缀）这种 email 里还原 Telegram 用户 ID。
 func chatIdFromEmail(email string) int64 {
-	email = strings.TrimSpace(email)
-	if !strings.HasPrefix(email, "tg") {
+	base := shopClientBaseEmail(email)
+	if !strings.HasPrefix(base, "tg") {
 		return 0
 	}
-	id, err := strconv.ParseInt(strings.TrimPrefix(email, "tg"), 10, 64)
+	id, err := strconv.ParseInt(strings.TrimPrefix(base, "tg"), 10, 64)
 	if err != nil {
 		return 0
 	}

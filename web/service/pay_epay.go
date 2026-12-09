@@ -41,14 +41,22 @@ func (s *ShopService) GetEpayConfig() EpayConfig {
 	return EpayConfig{API: api, PID: get("shopEpayPid"), Key: get("shopEpayKey"), PayType: pt}
 }
 
-// PayProvider 返回当前使用的支付通道：bufpay（默认）/ epay。
+// PayProvider 返回当前使用的支付通道：bufpay（默认）/ selfpay。
+//
+// 只认这两个值。epay 的下单与回调路由都还没接线（web/controller/api.go 只注册了
+// bufpay/notify 与 selfpay/notify 两个公网回调），设置里选成 epay 会让查单跑到
+// BufPay 的接口上、订单静默漏开。未知值一律按 bufpay 处理，别让一次手误把支付链路打哑。
 func (s *ShopService) PayProvider() string {
 	v, _ := s.settingService.getString("shopPayProvider")
-	v = strings.TrimSpace(strings.ToLower(v))
-	if v == "" {
+	switch strings.TrimSpace(strings.ToLower(v)) {
+	case "selfpay":
+		return "selfpay"
+	case "bufpay", "":
+		return "bufpay"
+	default:
+		logger.Warning("[shop] 支付通道值未知：", v, "，按 bufpay 处理（epay 尚未接线）")
 		return "bufpay"
 	}
-	return v
 }
 
 // sign 计算易支付签名：参数按 key 升序拼 k=v&...，去掉 sign/sign_type 与空值，末尾拼 key 再 md5。

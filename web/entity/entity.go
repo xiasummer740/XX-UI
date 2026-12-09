@@ -168,7 +168,8 @@ type AllSetting struct {
 	ShopSelfPayKey  string `json:"shopSelfPayKey" form:"shopSelfPayKey"`   // 网关密钥
 	ShopSelfPayWay  string `json:"shopSelfPayWay" form:"shopSelfPayWay"`   // alipay / wxpay
 	ShopNotifyHTTPPort int    `json:"shopNotifyHTTPPort" form:"shopNotifyHTTPPort"` // 回调兜底端口（默认 80，0=关闭）
-	ShopInboundId      int    `json:"shopInboundId" form:"shopInboundId"`           // 开通时投放到哪个入站
+	ShopInboundId      int    `json:"shopInboundId" form:"shopInboundId"`           // 开通时投放到哪个入站（旧字段，单线路）
+	ShopInboundIds     []int  `json:"shopInboundIds" form:"shopInboundIds"`         // 投放的入站列表（多线路）；为空时回退到 shopInboundId
 	ShopDailyLimit     int    `json:"shopDailyLimit" form:"shopDailyLimit"`         // 每人每天最多下几单
 	ShopLimitIp        int    `json:"shopLimitIp" form:"shopLimitIp"`               // 每个客户端限几台设备
 	ShopPendingTTL     int    `json:"shopPendingTTL" form:"shopPendingTTL"`         // 未付款订单自动关闭时长（分钟）

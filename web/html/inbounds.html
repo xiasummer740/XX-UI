@@ -24,7 +24,7 @@
             <a-col>
               <a-card size="small" :style="{ padding: '16px' }" hoverable>
                 <a-row>
-                  <a-col :sm="12" :md="4">
+                  <a-col :sm="12" :md="5" class="stat-col">
                     <a-custom-statistic
                       title='{{ i18n "pages.inbounds.totalDownUp" }}'
                       :value="`${SizeFormatter.sizeFormat(total.up)} / ${SizeFormatter.sizeFormat(total.down)}`">
@@ -33,7 +33,7 @@
                       </template>
                     </a-custom-statistic>
                   </a-col>
-                  <a-col :sm="12" :md="4">
+                  <a-col :sm="12" :md="4" class="stat-col">
                     <a-custom-statistic
                       title='{{ i18n "pages.inbounds.totalUsage" }}'
                       :value="SizeFormatter.sizeFormat(total.up + total.down)"
@@ -43,24 +43,36 @@
                       </template>
                     </a-custom-statistic>
                   </a-col>
-                  <a-col :sm="12" :md="4">
-                    <a-custom-statistic title='套餐用量' :value="vpsQuotaTitle"
-                      :style="{ marginTop: isMobile ? '10px' : 0 }"
-                      style="cursor: pointer;" @click="openVpsModal">
-                      <template #prefix>
-                        <a-icon :type="vpsQuotaIcon" :style="{ color: vpsQuotaColor }"></a-icon>
-                      </template>
-                    </a-custom-statistic>
-                    <a-progress v-if="vpsUsage && vpsUsage.quotaBytes > 0"
-                      :percent="Math.min(100, Number((vpsUsage.percent || 0).toFixed(1)))"
-                      :show-info="false" size="small" :stroke-color="vpsQuotaColor"
-                      style="margin: -6px 0 0 0;"></a-progress>
-                    <div v-if="vpsUsage && vpsUsage.quotaBytes > 0"
-                      :style="{ fontSize: '12px', color: vpsQuotaColor, marginTop: '2px' }">
-                      [[ vpsUsage.percent.toFixed(1) ]]% · 剩 [[ vpsUsage.daysLeft ]] 天
+                  <a-col :sm="12" :md="5" class="stat-col">
+                    <div class="vps-quota" :style="{ marginTop: isMobile ? '10px' : 0 }"
+                      title="点击设置套餐额度、计费周期与提醒阈值" @click="openVpsModal">
+                      <div class="vps-quota-head">
+                        <span class="vps-quota-label">套餐用量</span>
+                        <span class="vps-quota-src" :class="{ 'vps-quota-src-fallback': !vpsRealOk }"
+                          :title="vpsQuotaSourceTip">[[ vpsQuotaSource ]]</span>
+                      </div>
+                      <div class="vps-quota-val" :style="{ color: vpsQuotaColor }">
+                        <a-icon :type="vpsQuotaIcon"></a-icon>
+                        <b>[[ vpsQuotaUsedText ]]</b>
+                        <span v-if="vpsUsage && vpsUsage.quotaBytes" class="vps-quota-cap">/ [[ vpsUsage.quotaGB ]] GB</span>
+                      </div>
+                      <a-progress v-if="vpsUsage && vpsUsage.quotaBytes > 0"
+                        :percent="Math.min(100, Number((vpsQuotaPercent || 0).toFixed(1)))"
+                        :show-info="false" size="small" :stroke-color="vpsQuotaColor"
+                        class="vps-quota-bar"></a-progress>
+                      <div v-if="vpsUsage && vpsUsage.quotaBytes > 0" class="vps-quota-sub"
+                        :style="{ color: vpsQuotaColor }">
+                        <span>[[ vpsQuotaPercentText ]]</span>
+                        <span class="vps-quota-dot">·</span>
+                        <span>剩 [[ vpsUsage.daysLeft ]] 天</span>
+                        <span v-if="vpsRealOk" class="vps-quota-io"
+                          :title="'本周期整机网卡双向累计（' + (vpsUsage.netIfaces || '—') + '），与厂商后台同口径'">
+                          ↓[[ SizeFormatter.sizeFormat(vpsUsage.realRxBytes) ]] ↑[[ SizeFormatter.sizeFormat(vpsUsage.realTxBytes) ]]
+                        </span>
+                      </div>
                     </div>
                   </a-col>
-                  <a-col :sm="12" :md="4">
+                  <a-col :sm="12" :md="4" class="stat-col">
                     <a-custom-statistic
                       title='{{ i18n "pages.inbounds.allTimeTrafficUsage" }}'
                       :value="SizeFormatter.sizeFormat(total.allTime)"
@@ -70,7 +82,7 @@
                       </template>
                     </a-custom-statistic>
                   </a-col>
-                  <a-col :sm="12" :md="4">
+                  <a-col :sm="12" :md="3" class="stat-col">
                     <a-custom-statistic
                       title='{{ i18n "pages.inbounds.inboundCount" }}'
                       :value="dbInbounds.length"
@@ -80,7 +92,7 @@
                       </template>
                     </a-custom-statistic>
                   </a-col>
-                  <a-col :sm="12" :md="4">
+                  <a-col :sm="12" :md="3" class="stat-col">
                     <a-custom-statistic title='{{ i18n "clients" }}' value=" "
                       :style="{ marginTop: isMobile ? '10px' : 0 }">
                       <template #prefix>
@@ -140,6 +152,37 @@
                 </a-row>
               </a-card>
             </a-col>
+            <!-- IP / TCP 封锁监测：面板自己探自己没意义，由家宽侧软路由每 30 秒上报一次 -->
+            <a-col v-if="vpsProbe && vpsProbe.status !== 'unknown'">
+              <a-card size="small" class="probe-card" :class="'probe-' + (vpsProbeLive ? vpsProbeLive.status : 'unknown')">
+                <div class="probe-head">
+                  <a-icon :type="vpsProbeIcon" class="probe-icon"></a-icon>
+                  <span class="probe-title">[[ vpsProbeTitle ]]</span>
+                  <span class="probe-sub">[[ vpsProbeSub ]]</span>
+                  <span class="probe-spacer"></span>
+                  <span v-if="vpsProbe.last && vpsProbe.last.src" class="probe-src"
+                    :title="'家宽出口 IP（走 ' + (vpsProbe.last.iface || '未知') + ' 接口）。IP 变了说明宽带重播过。'">
+                    家宽 [[ vpsProbe.last.src ]]
+                  </span>
+                  <a-button size="small" type="link" class="probe-more" @click="toggleGlobalProbe()">
+                    🌐 [[ globalProbeOpen ? '收起' : '可达性' ]]
+                  </a-button>
+                </div>
+                <div v-if="globalProbeOpen" class="probe-global">
+                  <div class="probe-global-head">
+                    <!-- 老板要的就是这一条：填 IP:端口 → 点开 ping.pe 自己看红绿。别的都删了 -->
+                    <a-input v-model="pingPeTarget" size="small" style="width: 230px"
+                      placeholder="IP:端口，如 179.255.144.221:80" @pressEnter="openPingPeTab" allow-clear></a-input>
+                    <a-button size="small" type="primary" @click="openPingPeTab">🌏 打开 ping.pe 红绿表</a-button>
+                    <a-button size="small" @click="resetPingPe">面板地址</a-button>
+                    <span class="probe-spacer"></span>
+                    <span class="probe-global-note-inline">绿格子 = 那个国家连得上，红 = 连不上。以这个为准。</span>
+                  </div>
+                  <!-- 本机自检小结（端口监听 / 家宽在线 / VPS 出国） -->
+                  <div v-if="selfCheckText" class="probe-global-note">本机自检：[[ selfCheckText ]]</div>
+                </div>
+              </a-card>
+            </a-col>
             <!-- 三网延迟监测：默认只占一行摘要 + 96px 趋势，分析面板点「展开」才出来 -->
             <a-col>
               <a-card size="small" class="lat-card">
@@ -178,36 +221,15 @@
                 <a-spin :spinning="latencyLoading">
                   <div class="lat-top">
                     <div class="lat-chart-wrap">
-                      <div class="lat-chart-head">
-                        <span class="lat-chart-title">RTT 到国内三网 <em class="lat-unit">ms</em><b class="lat-axis-note">· [[ latencyMetricLabel() ]]</b></span>
-                        <a-radio-group v-model="latMode" size="small" button-style="solid" class="lat-mode-group" @change="onLatModeChange">
-                          <a-radio-button value="icmp">ICMP</a-radio-button>
-                          <a-radio-button value="tcp">TCP</a-radio-button>
-                        </a-radio-group>
-                        <span class="lat-chip-group lat-chip-grid">
-                          <span class="lat-clear-chip" :class="{ 'lat-clear-on': !hiddenCellCount }"
-                            title="全部显示" @click="showAllCells">全部</span>
-                          <a-checkbox v-for="c in latencyCellOptions" :key="'cc-' + c.name" :checked="!latencyHidden[c.name]"
-                            class="lat-chip" :class="{ 'lat-chip-off': latencyHidden[c.name] }" @change="e => toggleLatencySeries(c.name)"
-                            @mouseenter.native="focusSeries(c.name)" @mouseleave.native="unfocusSeries()">
-                            <span :title="cellTip(c.name)" style="cursor: pointer;"><i class="lat-chip-dot"
-                                :style="{ background: c.color }"></i>[[ c.name ]]<em class="lat-chip-ms">[[ c.ms ]]</em></span></a-checkbox>
-                        </span>
-                        <a-popover placement="bottomRight" title="指标说明" trigger="click">
-                          <template #content>
-                            <div class="lat-help">
-                              <p><b>曲线</b>：平均 / P95 / 最大 三种口径，可在右侧切换。P95 比平均更能反映卡顿。</p>
-                              <p><b>阈值线</b>：170ms 正常、220ms 关注；超过 220ms 或丢包 ≥5% 记一次异常。</p>
-                              <p><b>丢包条带</b>：图下方色带，黄=有丢包，橙=≥3%，红=≥10% 或整轮超时。</p>
-                              <p><b>灰 ×</b>：该时段一个回包都没收到（探测超时），与"没数据"区分。</p>
-                              <p><b>消峰</b>：对曲线做滑动平均，只看趋势，不改原始数据。</p>
-                              <p><b>ICMP / TCP</b>：ICMP 走网络层（最贴近真实路径），TCP 走 CDN 节点 443 握手，两边差得远说明 ICMP 被限速。</p>
-                            </div>
-                          </template>
-                          <span class="lat-help-btn"><a-icon type="question-circle"></a-icon>指标说明</span>
-                        </a-popover>
-                        <span class="lat-chart-hint">
-                          <a-radio-group v-model="latencyMetric" size="small" button-style="solid">
+                      <div class="lat-head">
+                        <div class="lat-head-row">
+                          <span class="lat-chart-title">RTT 到国内三网 <em class="lat-unit">ms</em><b class="lat-axis-note">· [[ latencyMetricLabel() ]]</b></span>
+                          <a-radio-group v-model="latMode" size="small" button-style="solid" class="lat-mode-group" @change="onLatModeChange">
+                            <a-radio-button value="icmp">ICMP</a-radio-button>
+                            <a-radio-button value="tcp">TCP</a-radio-button>
+                          </a-radio-group>
+                          <span class="lat-head-div"></span>
+                          <a-radio-group v-model="latencyMetric" size="small" button-style="solid" class="lat-metric-group">
                             <a-radio-button value="avg">平均</a-radio-button>
                             <a-radio-button value="p95">P95</a-radio-button>
                             <a-radio-button value="max">最大</a-radio-button>
@@ -228,8 +250,31 @@
                               :tip-formatter="v => latSmoothLabel(v)" @change="onSmoothDrag" @afterChange="commitLatSmooth"></a-slider>
                             <span class="lat-smooth-val">[[ latSmoothLabel(latSmooth) ]]</span>
                           </span>
+                          <a-popover placement="bottomRight" title="指标说明" trigger="click">
+                            <template #content>
+                              <div class="lat-help">
+                                <p><b>曲线</b>：平均 / P95 / 最大 三种口径，可在左侧切换。P95 比平均更能反映卡顿。</p>
+                                <p><b>阈值线</b>：170ms 正常、220ms 关注；超过 220ms 或丢包 ≥5% 记一次异常。</p>
+                                <p><b>丢包条带</b>：图下方的细条带，黄=有丢包，红=丢包 ≥5% 或整轮超时。</p>
+                                <p><b>灰 ×</b>：该时段一个回包都没收到（探测超时），与"没数据"区分。</p>
+                                <p><b>消峰</b>：对曲线做滑动平均，只看趋势，不改原始数据。</p>
+                                <p><b>ICMP / TCP</b>：ICMP 走网络层（最贴近真实路径），TCP 走 CDN 节点 443 握手，两边差得远说明 ICMP 被限速。</p>
+                              </div>
+                            </template>
+                            <span class="lat-help-btn"><a-icon type="question-circle"></a-icon>指标说明</span>
+                          </a-popover>
                           <span class="lat-hint-text">[[ latencyScopeHint ]]</span>
-                        </span>
+                        </div>
+                        <div class="lat-legend-row">
+                          <span class="lat-legend-cap">测点</span>
+                          <span class="lat-clear-chip" :class="{ 'lat-clear-on': !hiddenCellCount }"
+                            title="全部显示" @click="showAllCells">全部</span>
+                          <a-checkbox v-for="c in latencyCellOptions" :key="'cc-' + c.name" :checked="!latencyHidden[c.name]"
+                            class="lat-chip" :class="{ 'lat-chip-off': latencyHidden[c.name] }" @change="e => toggleLatencySeries(c.name)"
+                            @mouseenter.native="focusSeries(c.name)" @mouseleave.native="unfocusSeries()">
+                            <span :title="cellTip(c.name)" style="cursor: pointer;"><i class="lat-chip-dot"
+                                :style="{ background: c.color }"></i>[[ c.name ]]<em class="lat-chip-ms">[[ c.ms ]]</em></span></a-checkbox>
+                        </div>
                       </div>
                       <div class="lat-empty-hint" v-if="!chartTiny.series.length"
                         style="display:flex;align-items:center;justify-content:center;gap:6px;height:clamp(150px,17vw,230px);font-size:12px;color:rgba(0,0,0,.35);border:1px dashed rgba(0,0,0,.1);border-radius:8px">
@@ -239,7 +284,7 @@
                       <div class="lat-svg-box" ref="latBox" v-if="chartTiny.series.length" tabindex="0" @keydown="onLatKey"
                       @mousemove="onLatHover($event)" @mouseleave="unpinLatHover" @mousedown="onLatBrushStart($event)"
                       @mouseup="onLatBrushEnd" title="拖拽框选放大 · 点击钉住浮层 · ←/→ 移动">
-                        <svg class="lat-trend" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="国内三网 RTT 趋势图"
+                        <svg class="lat-trend" :viewBox="'0 0 ' + chartTiny.range.w + ' ' + chartTiny.range.h" role="img" aria-label="国内三网 RTT 趋势图"
                           @mousemove="onLatHover($event)" @mouseleave="unpinLatHover" @click="toggleLatPin"
                           @mousedown="onLatBrushStart($event)" @mouseup="onLatBrushEnd"
                           @touchstart="onLatTouch($event)" @touchmove="onLatTouch($event)" @touchend="unpinLatHover">
@@ -255,21 +300,21 @@
                           <polygon v-for="b in chartTiny.bands" :key="'bd-' + b.name" :points="b.points"
                             :fill="b.color" fill-opacity="0.04" stroke="none"></polygon>
                           <!-- 阈值参考线：落在量程内画虚线，超出量程的右上角留标 -->
-                          <line v-for="r in chartTiny.refLines" :key="'rf-' + r.v" x1="44" :y1="r.y"
-                            x2="992" :y2="r.y" :stroke="r.color" class="lat-ref-line"></line>
-                          <text v-for="(r, ri) in chartTiny.refLines" :key="'rft-' + r.v" x="990"
+                          <line v-for="r in chartTiny.refLines" :key="'rf-' + r.v" :x1="chartTiny.range.x0" :y1="r.y"
+                            :x2="chartTiny.range.x1" :y2="r.y" :stroke="r.color" class="lat-ref-line"></line>
+                          <text v-for="(r, ri) in chartTiny.refLines" :key="'rft-' + r.v" :x="chartTiny.range.x1 - 3"
                             :y="Number(r.y) - 3 - ri * 8" text-anchor="end" class="lat-ref-label">[[ r.label ]]</text>
-                          <text v-for="(r, ri) in chartTiny.refAway" :key="'rfa-' + r.v" x="990"
+                          <text v-for="(r, ri) in chartTiny.refAway" :key="'rfa-' + r.v" :x="chartTiny.range.x1 - 3"
                             :y="14 + ri * 11" text-anchor="end" class="lat-ref-away">[[ r.dir === 'up' ? '▲' : '▼' ]][[ r.v ]]</text>
-                          <rect v-if="chartTiny.typicalBand" x="44" :y="chartTiny.typicalBand.y1" width="948"
+                          <rect v-if="chartTiny.typicalBand" :x="chartTiny.range.x0" :y="chartTiny.typicalBand.y1" :width="chartTiny.range.plotW"
                             :height="chartTiny.typicalBand.y2 - chartTiny.typicalBand.y1" class="lat-typical"></rect>
-                          <line v-if="chartTiny.medianY" x1="44" :y1="chartTiny.medianY" x2="992" :y2="chartTiny.medianY"
+                          <line v-if="chartTiny.medianY" :x1="chartTiny.range.x0" :y1="chartTiny.medianY" :x2="chartTiny.range.x1" :y2="chartTiny.medianY"
                             class="lat-median"></line>
-                          <line v-for="t in chartTiny.yTicks" :key="'ty-' + t.label" x1="44" :y1="t.y"
-                            x2="992" :y2="t.y" class="lg-grid"></line>
-                          <line v-for="t in chartTiny.xTicks" :key="'vx-' + t.label" :x1="t.xf" y1="8"
+                          <line v-for="t in chartTiny.yTicks" :key="'ty-' + t.label" :x1="chartTiny.range.x0" :y1="t.y"
+                            :x2="chartTiny.range.x1" :y2="t.y" class="lg-grid"></line>
+                          <line v-for="t in chartTiny.xTicks" :key="'vx-' + t.label" :x1="t.xf" :y1="chartTiny.range.padT"
                             :x2="t.xf" :y2="chartTiny.range.lineBottom" class="lg-grid-v"></line>
-                          <text v-for="t in chartTiny.yTicks" :key="'tyt-' + t.label" x="40"
+                          <text v-for="t in chartTiny.yTicks" :key="'tyt-' + t.label" :x="chartTiny.range.axisX"
                             :y="t.yf + 3" text-anchor="end" class="lg-axis">[[ t.label ]]</text>
                           <line v-if="latHover" :x1="latHover.x" y1="8" :x2="latHover.x"
                             :y2="chartTiny.range.lineBottom" class="lat-cross"></line>
@@ -297,17 +342,11 @@
                               <title>[[ sp.up ? '峰值超出量程' : '谷值低于量程' ]] [[ sp.v ]]ms</title>
                             </path>
                           </g>
-                          <!-- 丢包条带：一格代表一个采样桶，颜色分级 -->
-                          <text v-if="chartTiny.lossStrip.length" x="40" y="190" text-anchor="end" class="lat-loss-label">丢包</text>
-                          <g v-if="chartTiny.lossStrip.length" class="lat-loss-legend">
-                            <rect x="22" y="187" width="5" height="4" rx="1" fill="#f2c94c"></rect>
-                            <text x="29" y="191" class="lat-loss-legend-text">有丢包</text>
-                            <rect x="56" y="187" width="5" height="4" rx="1" fill="#f2994a"></rect>
-                            <text x="63" y="191" class="lat-loss-legend-text">≥3%</text>
-                            <rect x="88" y="187" width="5" height="4" rx="1" fill="#eb5757"></rect>
-                            <text x="95" y="191" class="lat-loss-legend-text">≥10%/超时</text>
-                          </g>
-                          <g>
+                          <!-- 丢包条带：绘图区下方的细条，一格代表一个采样桶（图例在图外，别塞回 SVG） -->
+                          <rect v-if="chartTiny.lossStrip.length" class="lat-strip-track"
+                            :x="chartTiny.range.x0" :y="chartTiny.range.stripY" :width="chartTiny.range.plotW"
+                            height="4" rx="1"></rect>
+                          <g v-if="chartTiny.lossStrip.length">
                             <rect v-for="(l, li) in chartTiny.lossStrip" :key="'ls-' + li"
                               :x="l.x" :y="l.y" :width="l.w" :height="l.h" :fill="l.color"
                               :fill-opacity="l.opacity" rx="1"></rect>
@@ -322,13 +361,13 @@
                             </g>
                           </g>
                           <path v-for="m in latencyEventMarks" :key="m.key"
-                            :d="'M' + m.x + ' ' + m.y + ' l-3 -5 h6 z'" fill="rgba(244,102,74,.75)"></path>                          <rect v-if="latBrushRect" :x="latBrushRect.x" y="8" :width="latBrushRect.w" height="168"
+                            :d="'M' + m.x + ' ' + m.y + ' l-3 -5 h6 z'" fill="rgba(244,102,74,.75)"></path>                          <rect v-if="latBrushRect" :x="latBrushRect.x" :y="chartTiny.range.padT" :width="latBrushRect.w" :height="chartTiny.range.plotH"
                             fill="rgba(91,143,249,.14)" stroke="rgba(91,143,249,.5)" stroke-width="1"
                             vector-effect="non-scaling-stroke"></rect>
                           <circle v-for="h in (latHover ? latHover.marks : [])" :key="'hk-' + h.name"
                             :cx="h.x" :cy="h.y" r="2.8" fill="#fff" :stroke="h.color"
                             stroke-width="1.8"></circle>
-                          <text v-for="t in chartTiny.xTicks" :key="'tx-' + t.label" :x="t.xf" y="195"
+                          <text v-for="t in chartTiny.xTicks" :key="'tx-' + t.label" :x="t.xf" :y="chartTiny.range.axisY"
                             :text-anchor="t.anchor" class="lg-axis">[[ t.label ]]</text>
                         </svg>
                         <div v-if="latHoverVisible" class="lat-tip" :style="latHoverStyle" :class="{ 'lat-tip-pinned': latPinned }">
@@ -348,6 +387,14 @@
                       <div v-else class="lat-empty">
                         <a-icon type="line-chart"></a-icon>
                         <span>该时间窗还没有采样。<b v-if="!latency.enabled">三网延迟监测未开启</b><b v-else>等下一轮探测，或点上方「测」立即跑一轮</b></span>
+                      </div>
+                      <!-- 丢包条带图例：放在图外，颜色与条带实际分级一致（黄=有丢包，红=≥5% 含整轮超时） -->
+                      <div class="lat-strip-legend" v-if="chartTiny.series.length">
+                        <span class="lat-strip-cap">丢包条带</span>
+                        <span class="lat-strip-item"><i class="lat-strip-sw" style="background:#F6BD16"></i>有丢包</span>
+                        <span class="lat-strip-item"><i class="lat-strip-sw" style="background:#F4664A"></i>≥5% / 整轮超时</span>
+                        <span class="lat-strip-item lat-strip-x"><b>×</b>该时段一个回包都没收到</span>
+                        <span class="lat-strip-tail">时间窗 [[ latencyWindowText ]] · 采样 [[ latencyIntervalText ]]</span>
                       </div>
                     </div>
                   </div>
@@ -512,6 +559,10 @@
                         @click="autoReality()">
                         <template v-if="!isMobile">{{ i18n
                           "pages.inbounds.autoReality" }}</template>
+                      </a-button>
+                      <a-button type="primary" icon="rocket"
+                        @click="openQuickHysteria2()">
+                        <template v-if="!isMobile">一键 Hysteria2</template>
                       </a-button>
                       <a-button type="primary" icon="export"
                         @click="oneClickSubscribe()">
@@ -749,6 +800,10 @@
                           v-if="dbInbound.toInbound().stream.isReality"
                           color="blue">Reality</a-tag>
                       </template>
+                      <template v-else-if="dbInbound.protocol === 'hysteria'">
+                        <a-tag :style="{ margin: '0' }" color="blue">TLS</a-tag>
+                        <a-tag :style="{ margin: '0' }" color="orange">UDP</a-tag>
+                      </template>
                     </template>
                     <template slot="clients" slot-scope="text, dbInbound">
                       <template v-if="clientCount[dbInbound.id]">
@@ -945,9 +1000,19 @@
                             </div>
                             <div v-if="probeState[dbInbound.id]">
                               服务端自测:
-                              <strong :style="{ color: probeState[dbInbound.id].ok ? '#3f8600' : '#cf1322' }">
-                                [[ probeState[dbInbound.id].ok ? '可上网（本机测本机 ' + probeState[dbInbound.id].delayMs + ' ms）' : '不可用' ]]
+                              <strong v-if="probeState[dbInbound.id].ok && probeState[dbInbound.id].kind === 'udp'" style="color: #1890ff;">
+                                UDP/QUIC 握手成功 [[ probeState[dbInbound.id].delayMs ]] ms（端口级，未验证认证）
                               </strong>
+                              <strong v-else-if="probeState[dbInbound.id].ok && probeState[dbInbound.id].kind === 'udp-bound'" style="color: #8c8c8c;">
+                                端口已监听（握手因混淆/防火墙未验证）
+                              </strong>
+                              <strong v-else-if="probeState[dbInbound.id].ok" style="color: #3f8600;">
+                                可上网（本机测本机 [[ probeState[dbInbound.id].delayMs ]] ms）
+                              </strong>
+                              <strong v-else-if="(probeState[dbInbound.id].error || '').indexOf('暂不支持') >= 0" style="color: #8c8c8c;">
+                                跳过（该协议不支持服务端探测，不代表节点不可用）
+                              </strong>
+                              <strong v-else style="color: #cf1322;">不可用</strong>
                               <div v-if="!probeState[dbInbound.id].ok" style="color: #cf1322; font-size: 12px;">[[ probeState[dbInbound.id].error ]]</div>
                             </div>
                             <div v-if="extProbe[dbInbound.id]" style="margin-top: 6px;">
@@ -975,12 +1040,18 @@
                             :theme="healthMeta(healthState(healthStatus[dbInbound.id])).theme"
                             :style="{ fontSize: '16px', color: healthMeta(healthState(healthStatus[dbInbound.id])).color }"></a-icon>
                           <template v-if="probeState[dbInbound.id]">
-                            <span v-if="probeState[dbInbound.id].ok && extProbe[dbInbound.id]"
+                            <span v-if="probeState[dbInbound.id].ok && probeState[dbInbound.id].kind === 'udp'"
+                              :style="{ fontSize: '12px', fontWeight: 600, color: '#1890ff' }">UDP 可达 [[ probeState[dbInbound.id].delayMs ]] ms</span>
+                            <span v-else-if="probeState[dbInbound.id].ok && probeState[dbInbound.id].kind === 'udp-bound'"
+                              :style="{ fontSize: '12px', fontWeight: 600, color: '#8c8c8c' }">端口已监听</span>
+                            <span v-else-if="probeState[dbInbound.id].ok && extProbe[dbInbound.id]"
                               :style="{ fontSize: '12px', fontWeight: 600, color: '#3f8600' }">
                               [[ extProbe[dbInbound.id].minMs ]]-[[ extProbe[dbInbound.id].maxMs ]] ms
                             </span>
                             <span v-else-if="probeState[dbInbound.id].ok"
                               :style="{ fontSize: '12px', fontWeight: 600, color: '#3f8600' }">可用</span>
+                            <span v-else-if="(probeState[dbInbound.id].error || '').indexOf('暂不支持') >= 0"
+                              :style="{ fontSize: '12px', fontWeight: 600, color: '#8c8c8c' }">跳过探测</span>
                             <span v-else :style="{ fontSize: '12px', fontWeight: 600, color: '#cf1322' }">不可用</span>
                           </template>
                           <span v-else style="font-size: 12px; color: #bfbfbf;">待测</span>
@@ -994,6 +1065,11 @@
                             <div><strong>{{ i18n "pages.inbounds.connFamily" }}</strong></div>
                             <div>IPv6: <strong>[[ connCount(dbInbound.id, 'v6') ]]</strong></div>
                             <div>IPv4: <strong>[[ connCount(dbInbound.id, 'v4') ]]</strong></div>
+                            <div v-if="udpFamily(dbInbound.id, 'v4') || udpFamily(dbInbound.id, 'v6')"
+                              style="opacity: .8; font-size: 12px; margin-top: 4px;">
+                              UDP/QUIC: <strong>[[ (udpFamily(dbInbound.id,'v6') ? 'v6 ' : '') + (udpFamily(dbInbound.id,'v4') ? 'v4' : '') ]]</strong>
+                              <span style="opacity: .75;">（该协议族上有 UDP 套接字在收包；QUIC 无连接计数）</span>
+                            </div>
                             <div style="opacity: .65; font-size: 12px; margin-top: 4px;">{{ i18n "pages.inbounds.connFamilyHint" }}</div>
                           </div>
                         </template>
@@ -1001,10 +1077,16 @@
                           <a-tag v-if="connCount(dbInbound.id, 'v6') > 0"
                             color="#1890ff"
                             :style="{ margin: '0', fontSize: '10px', lineHeight: '14px', padding: '0 4px' }">v6</a-tag>
+                          <a-tag v-else-if="udpFamily(dbInbound.id, 'v6')"
+                            color="#1890ff"
+                            :style="{ margin: '0', fontSize: '10px', lineHeight: '14px', padding: '0 4px', borderStyle: 'dashed', opacity: 0.85 }">v6</a-tag>
                           <a-tag v-if="connCount(dbInbound.id, 'v4') > 0"
                             color="#fa8c16"
                             :style="{ margin: '0', fontSize: '10px', lineHeight: '14px', padding: '0 4px' }">v4</a-tag>
-                          <span v-if="connCount(dbInbound.id, 'v6') === 0 && connCount(dbInbound.id, 'v4') === 0"
+                          <a-tag v-else-if="udpFamily(dbInbound.id, 'v4')"
+                            color="#fa8c16"
+                            :style="{ margin: '0', fontSize: '10px', lineHeight: '14px', padding: '0 4px', borderStyle: 'dashed', opacity: 0.85 }">v4</a-tag>
+                          <span v-if="connCount(dbInbound.id, 'v6') === 0 && connCount(dbInbound.id, 'v4') === 0 && !udpFamily(dbInbound.id, 'v6') && !udpFamily(dbInbound.id, 'v4')"
                             style="font-size: 12px; color: #bfbfbf;">--</span>
                         </span>
                       </a-tooltip>
@@ -1473,11 +1555,48 @@
         </div>
       </a-form-item>
       <a-form-item v-if="vpsUsage && vpsUsage.quotaBytes > 0" label="本周期用量">
-        <a-progress :percent="Math.min(100, Number(vpsUsage.percent.toFixed(1)))"
-          :status="vpsUsage.percent >= 95 ? 'exception' : (vpsUsage.percent >= 80 ? 'active' : 'normal')" />
-        <div style="color: #666; font-size: 12px;">
-          已用 [[ (vpsUsage.usedBytes/1073741824).toFixed(2) ]] GB / [[ vpsUsage.quotaGB ]] GB，
-          周期 [[ fmtDate(vpsUsage.cycleStart * 1000) ]] → [[ fmtDate(vpsUsage.cycleEnd * 1000) ]]，剩余 [[ vpsUsage.daysLeft ]] 天
+        <a-progress :percent="Math.min(100, Number((vpsQuotaPercent || 0).toFixed(1)))"
+          :status="vpsQuotaPercent >= 95 ? 'exception' : (vpsQuotaPercent >= 80 ? 'active' : 'normal')" />
+        <div class="vps-modal-usage">
+          <div v-if="vpsRealOk">
+            <b>整机网卡（与厂商后台同口径）</b>：
+            [[ (vpsUsage.realUsedBytes/1073741824).toFixed(2) ]] GB / [[ vpsUsage.quotaGB ]] GB
+            （↓[[ (vpsUsage.realRxBytes/1073741824).toFixed(2) ]] / ↑[[ (vpsUsage.realTxBytes/1073741824).toFixed(2) ]] GB）
+            · 自 [[ vpsUsage.realSince ? fmtDate(vpsUsage.realSince * 1000) : '—' ]] 起统计
+          </div>
+          <div>
+            <b>面板入站统计（Xray 双向累计，跨周期不清零）</b>：
+            [[ (vpsUsage.usedBytes/1073741824).toFixed(2) ]] GB
+          </div>
+          <div class="vps-modal-cycle">
+            计费周期 [[ fmtDate(vpsUsage.cycleStart * 1000) ]] → [[ fmtDate(vpsUsage.cycleEnd * 1000) ]]，剩余 [[ vpsUsage.daysLeft ]] 天；
+            网卡 [[ vpsUsage.netIfaces || '—' ]]
+          </div>
+          <div v-for="(w, wi) in (vpsUsage.warnings || [])" :key="'w-' + wi" class="vps-modal-warn">[[ w ]]</div>
+        </div>
+      </a-form-item>
+      <a-form-item v-if="vpsUsage" label="按厂商后台校准">
+        <div class="vps-calib">
+          <a-input-number v-model="vpsCalibGB" :min="0" :step="0.01" :precision="2"
+            style="width: 160px" placeholder="例如 54.81" />
+          <span class="vps-calib-unit">GB</span>
+          <a-button size="small" type="primary" ghost :loading="vpsCalibSaving" @click="applyVpsCalib">校准</a-button>
+          <span class="vps-calib-hint">
+            填厂商后台「已用」那个数（双向往返总和），面板会补上采样开始前的历史差额，之后继续自动累加
+          </span>
+        </div>
+      </a-form-item>
+      <a-form-item label="家宽探针上报令牌">
+        <div class="probe-token">
+          <code v-if="vpsProbeToken" class="probe-token-val">[[ vpsProbeToken ]]</code>
+          <span v-else class="probe-token-none">未生成</span>
+          <a-button size="small" :loading="vpsProbeTokenBusy" @click="genVpsProbeToken">
+            [[ vpsProbeToken ? '重置' : '生成' ]]
+          </a-button>
+          <a-button v-if="vpsProbeToken" size="small" type="link" @click="copyVpsProbeCmd">复制部署命令</a-button>
+        </div>
+        <div style="margin-top: 6px; color: #999; font-size: 12px;">
+          家宽探针用它上报端口连通性；这是装探针的唯一入口。
         </div>
       </a-form-item>
       <a-form-item label="备注">
@@ -1663,7 +1782,7 @@
 <script
   src="{{ .base_path }}assets/js/model/reality_targets.js?{{ .cur_ver }}"></script>
 <script
-  src="{{ .base_path }}assets/js/model/inbound.js?{{ .cur_ver }}"></script>
+  src="{{ .base_path }}assets/js/model/inbound.js?{{ .cur_ver }}-hy2sni2"></script>
 <script
   src="{{ .base_path }}assets/js/model/dbinbound.js?{{ .cur_ver }}"></script>
 {{template "component/aSidebar" .}}
@@ -1911,16 +2030,32 @@ function subLinkToken(subId) {
   const innerColumns = [
     { title: '{{ i18n "pages.inbounds.operate" }}', width: 70, scopedSlots: { customRender: 'actions' } },
     { title: '{{ i18n "pages.inbounds.enable" }}', width: 30, scopedSlots: { customRender: 'enable' } },
-    { title: '{{ i18n "online" }}', width: 32, scopedSlots: { customRender: 'online' } },
+    // 列宽 32 → 78：状态标签下面要常显上次在线时间（MM-DD HH:mm），32px 放不下
+    { title: '{{ i18n "online" }}', width: 78, scopedSlots: { customRender: 'online' } },
     { title: '{{ i18n "pages.inbounds.client" }}', width: 80, scopedSlots: { customRender: 'client' } },
     { title: '{{ i18n "pages.inbounds.traffic" }}', width: 80, align: 'center', scopedSlots: { customRender: 'traffic' } },
     { title: '{{ i18n "pages.inbounds.allTimeTraffic" }}', width: 60, align: 'center', scopedSlots: { customRender: 'allTime' } },
+    {
+        // 客户端行直接显示每用户 IP 限制，免去点开编辑才能看到
+        title: 'IP限制',
+        width: 54,
+        align: 'center',
+        dataIndex: 'limitIp',
+        customRender: (text) => (text > 0 ? `${text} 台` : '不限'),
+    },
     {
         title: '独立限速',
         width: 80,
         align: 'center',
         dataIndex: 'speedLimit',
         customRender: (text) => (text > 0 ? `${text} KB/s` : '不限速'),
+    },
+    {
+        title: 'BT',
+        width: 60,
+        align: 'center',
+        dataIndex: 'allowBt',
+        customRender: (text) => (text ? '放行' : '受限'),
     },
     { title: '{{ i18n "pages.inbounds.expireDate" }}', width: 80, align: 'center', scopedSlots: { customRender: 'expiryTime' } },
   ];
@@ -2033,6 +2168,24 @@ function subLinkToken(subId) {
         vpsQuotaNotify: '80,95',
       },
       vpsUsage: null,
+      vpsCalibGB: null,
+      vpsCalibSaving: false,
+      // IP / TCP 封锁监测（由家宽侧软路由探针上报）
+      vpsProbe: null,
+      vpsProbeOpen: false,
+      vpsProbeToken: '',
+      vpsProbeTokenBusy: false,
+      vpsProbeTimer: null,
+      // 全球可达性（check-host 十几个国家连同一端口，海外全绿/中国全红）
+      globalProbe: null,
+      globalProbeOpen: false,
+      globalProbeLoading: false,
+      globalProbePort: "",
+      pingPeTarget: "",
+      pingPeQuery: "",
+      probeHostCache: "",
+      // 面板自主诊断：本机监听 / 防火墙 / 家宽反向 ping / VPS 出口
+      selfCheck: null,
       // 三网延迟监测
       latencyHours: (() => { try { return Number(localStorage.getItem('latHours') || 24) || 24; } catch (e) { return 24; } })(),
       latencyLoading: false,
@@ -2043,6 +2196,8 @@ function subLinkToken(subId) {
         cities: [], isps: [], cells: [], updatedAt: 0,
       },
       latencyExpanded: false,
+      // 主图的 viewBox 宽度 = 容器像素宽，保证 SVG 内部 1:1 不被拉伸
+      latBoxW: 0,
       latencyMetric: 'avg',
       latHover: null,
       latHoverMap: {},
@@ -2204,8 +2359,18 @@ function subLinkToken(subId) {
     if (!h) return 0;
     return family === 'v6' ? (h.connV6 || 0) : (h.connV4 || 0);
   },
+  // QUIC 类协议（hysteria2/tuic）内核里没有已建立连接，只能看套接字在哪个协议族上
+  udpFamily(id, family) {
+    const h = this.healthStatus[id];
+    if (!h) return false;
+    if ((h.connV4 || 0) + (h.connV6 || 0) > 0) return false;
+    return family === 'v6' ? !!h.udpV6 : !!h.udpV4;
+  },
   relTime(ts) {
         if (!ts || ts <= 0) return this.hx.never;
+        // 后端给的是秒（healthalert.go 里 At: now.Unix()），这里统一成毫秒，
+        // 否则会算出「20766 天前」这种离谱值。
+        if (ts < 1e11) ts = ts * 1000;
         const mins = Math.floor((Date.now() - ts) / 60000);
         if (mins < 1) return this.hx.justNow;
         if (mins < 60) return mins + ' ' + this.hx.minAgo;
@@ -2331,7 +2496,7 @@ function subLinkToken(subId) {
           to_inbound = dbInbound.toInbound()
           this.inbounds.push(to_inbound);
           this.dbInbounds.push(dbInbound);
-          if ([Protocols.VMESS, Protocols.VLESS, Protocols.TROJAN, Protocols.SHADOWSOCKS].includes(inbound.protocol)) {
+          if ([Protocols.VMESS, Protocols.VLESS, Protocols.TROJAN, Protocols.SHADOWSOCKS, Protocols.HYSTERIA].includes(inbound.protocol)) {
             if (dbInbound.isSS && (!to_inbound.isSSMultiUser)) {
               continue;
             }
@@ -2366,7 +2531,7 @@ function subLinkToken(subId) {
                 deactive.push(client.email);
               }
             });
-            clientStats.forEach(stats => {
+            (clientStats || []).forEach(stats => {
               const exhausted = stats.total > 0 && (stats.up + stats.down) >= stats.total;
               const expired = stats.expiryTime > 0 && stats.expiryTime <= now;
               if (expired || exhausted) {
@@ -2819,6 +2984,60 @@ function subLinkToken(subId) {
         inModal.show({
           title: '{{ i18n "pages.inbounds.autoReality" }}',
           okText: '{{ i18n "create"}}',
+          cancelText: '{{ i18n "close" }}',
+          inbound: inbound,
+          dbInbound: dbInbound,
+          isEdit: false,
+          confirm: async (inb, dbinb) => {
+            await this.addInbound(inb, dbinb, inModal);
+          },
+        });
+      },
+      // 一键创建 Hysteria2（UDP 过渡节点）：本机 IPv4 的 TCP 被 GFW 封锁但 UDP 仍通时，
+      // 用 443 UDP + salamander 混淆 + TLS 的 Hysteria2 作为过渡入口，地址仍为本机 IPv4。
+      openQuickHysteria2() {
+        // 没有证书就不往下走：Hysteria2 强制 TLS，证书路径为空时 xray 启动会失败，
+        // 而 xray 一挂是全站节点一起掉线，不是单条入站不可用。
+        if (!this.defaultCert || !this.defaultKey) {
+          this.$message.error('未检测到默认证书：Hysteria2 强制 TLS，证书为空会导致 xray 启动失败、全站节点掉线。请先在「设置」里配置默认证书，或用「添加」按钮手动创建。');
+          return;
+        }
+        const auth = RandomUtil.randomSeq(10);
+        const obfsPassword = RandomUtil.randomSeq(16);
+        const email = 'hysteria2_' + Date.now().toString(36);
+        const resetDay = (this.allSetting && this.allSetting.vpsResetDay) ? Number(this.allSetting.vpsResetDay) : 1;
+        const dbInbound = new DBInbound({
+          up: 0, down: 0, total: 0,
+          remark: 'Hysteria2-过渡',
+          enable: true,
+          expiryTime: 0,
+          trafficReset: 'never',
+          resetDay: resetDay,
+          listen: '',
+          port: 8444,
+          protocol: 'hysteria',
+          settings: JSON.stringify({ version: 2, clients: [{ auth: auth, email: email, enable: true, subId: '' }] }),
+          streamSettings: JSON.stringify({
+            network: 'hysteria',
+            security: 'tls',
+            tlsSettings: {
+              serverName: '',
+              certificates: [{ useFile: true, certificateFile: this.defaultCert || '', keyFile: this.defaultKey || '' }],
+              alpn: ['h3'],
+              settings: { fingerprint: 'chrome' },
+            },
+            hysteriaSettings: { version: 2, up: '0', down: '0' },
+            finalmask: { udp: [{ type: 'salamander', settings: { password: obfsPassword } }] },
+          }),
+          sniffing: JSON.stringify({ enabled: true, destOverride: ['http', 'tls', 'quic'], metadataOnly: false, routeOnly: false }),
+          tag: 'hy2-' + Date.now().toString(36),
+          deviceLimit: 0,
+          allowRemote: false,
+        });
+        const inbound = dbInbound.toInbound();
+        inModal.show({
+          title: '一键 Hysteria2（UDP 过渡）',
+          okText: '{{ i18n "create" }}',
           cancelText: '{{ i18n "close" }}',
           inbound: inbound,
           dbInbound: dbInbound,
@@ -3354,6 +3573,15 @@ function subLinkToken(subId) {
         // Fallback to simple date formatting if IntlUtil is not available
         return new Date(ts).toLocaleString()
       },
+      // 表格里常显用的短格式：MM-DD HH:mm，没有记录时返回空串（不占位）
+      formatLastOnlineShort(email) {
+        const ts = this.getLastOnline(email)
+        if (!ts) return ''
+        const d = new Date(ts)
+        if (isNaN(d.getTime())) return ''
+        const p = n => String(n).padStart(2, '0')
+        return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+      },
       isRemovable(dbInboundId) {
         return this.getInboundClients(this.dbInbounds.find(row => row.id === dbInboundId)).length > 1;
       },
@@ -3694,6 +3922,27 @@ function subLinkToken(subId) {
           console.error('加载三网延迟失败', e);
         } finally {
           if (!silent) this.latencyLoading = false;
+          // 曲线一出来就量一次容器宽度，别让 viewBox 停在默认 1000
+          this.$nextTick(() => this.observeLatBox());
+        }
+      },
+      // 主图 viewBox 宽度 = 容器真实像素宽：这样 SVG 里的坐标、字号都是屏幕像素，
+      // 之前 viewBox 固定 1000 宽 + preserveAspectRatio=none，宽屏上文字被横向拉伸 1.7 倍。
+      observeLatBox() {
+        const box = this.$refs.latBox;
+        if (!box) return;
+        const apply = w => {
+          if (w > 0 && Math.abs(w - this.latBoxW) >= 2) this.latBoxW = w;
+        };
+        apply(box.clientWidth);
+        if (this._latRO) this._latRO.disconnect();
+        if (typeof ResizeObserver !== 'undefined') {
+          this._latRO = new ResizeObserver(() => apply(box.clientWidth));
+          this._latRO.observe(box);
+        } else {
+          if (this._latWinResize) window.removeEventListener('resize', this._latWinResize);
+          this._latWinResize = () => apply(box.clientWidth);
+          window.addEventListener('resize', this._latWinResize);
         }
       },
       // 丢包统一格式化：数据可能是数字也可能是 '0%' 这种字符串，模板里绝不能直接 .toFixed
@@ -4012,7 +4261,7 @@ function subLinkToken(subId) {
         const r = chart.range;
         const rect = box.getBoundingClientRect();
         if (!rect.width) return;
-        const vbX = ((e.clientX - rect.left) / rect.width) * 1000;
+        const vbX = ((e.clientX - rect.left) / rect.width) * (r.w || 1000);
         const ratio = Math.min(1, Math.max(0, (vbX - r.padL) / r.plotW));
         const cursorTs = r.t0 + ratio * (r.t1 - r.t0);
 
@@ -4071,7 +4320,7 @@ function subLinkToken(subId) {
         if (!rows.length) return;
 
         const when = new Date(Math.round(ts) * 1000);
-        const pct = (xOfTs(ts) / 1000) * 100;
+        const pct = (xOfTs(ts) / (r.w || 1000)) * 100;
         const style = { left: pct + '%', transform: pct > 60 ? 'translateX(-104%)' : 'translateX(4%)' };
         // 时间点没变：只挪位置（内容不重建，纵向不受影响）
         if (this.latHoverTs === ts) {
@@ -4195,7 +4444,7 @@ function subLinkToken(subId) {
         const box = this.$refs.latBox;
         if (!box) return;
         const rect = box.getBoundingClientRect();
-        const px = rect.left + ((r.padL + ((next - r.t0) / (r.t1 - r.t0)) * r.plotW) / 1000) * rect.width;
+        const px = rect.left + ((r.padL + ((next - r.t0) / (r.t1 - r.t0)) * r.plotW) / (r.w || 1000)) * rect.width;
         this.onLatHover({ clientX: px, clientY: rect.top + rect.height / 2 });
       },
       // ===== 分享链接：把 窗口/区间/视角/指标 编进 hash =====
@@ -4302,7 +4551,7 @@ function subLinkToken(subId) {
         const r = chart.range;
         const rect = box.getBoundingClientRect();
         if (!rect.width) return null;
-        const vbX = ((clientX - rect.left) / rect.width) * 1000;
+        const vbX = ((clientX - rect.left) / rect.width) * (r.w || 1000);
         const ratio = Math.min(1, Math.max(0, (vbX - r.padL) / r.plotW));
         return Math.round(r.t0 + ratio * (r.t1 - r.t0));
       },
@@ -4350,8 +4599,8 @@ function subLinkToken(subId) {
         if (!b || !box) return null;
         const rect = box.getBoundingClientRect();
         if (!rect.width) return null;
-        const x1 = ((Math.min(b.fromX, b.toX) - rect.left) / rect.width) * 1000;
-        const x2 = ((Math.max(b.fromX, b.toX) - rect.left) / rect.width) * 1000;
+        const x1 = ((Math.min(b.fromX, b.toX) - rect.left) / rect.width) * (this.chartTiny.range.w || 1000);
+        const x2 = ((Math.max(b.fromX, b.toX) - rect.left) / rect.width) * (this.chartTiny.range.w || 1000);
         return { x: x1.toFixed(1), w: Math.max(1, x2 - x1).toFixed(1) };
       },
       // 按城市+运营商取色：同名城市/运营商组合永远同一色，切换视图也不变
@@ -4736,11 +4985,16 @@ function subLinkToken(subId) {
         });
 
         // 供鼠标悬停反算：时间/数值 <-> 像素
+        // viewBox 宽度跟着容器像素宽走（见 chartTiny），所以这里 w 是真实像素宽度，
+        // 图上文字/线条不会被横向拉伸。
         const range = {
           t0: t0, t1: t1, lo: lo, hi: hi,
           padL: padL, padT: plotTop, padB: padB, padR: padR,
           w: W, h: H, plotW: plotW, plotH: plotH,
           lineBottom: plotBottom,
+          x0: padL, x1: padL + plotW,
+          axisX: padL - 4, axisY: plotBottom + padB - 6,
+          stripY: plotBottom + 1,
         };
         return {
           series: series, bands: bands, baseline: baselineSeries, gaps: gaps, timeoutMarks: timeoutMarks, yTicks: yTicks, typicalBand: typicalBand, medianY: medianY, xTicks: xTicks,
@@ -4873,12 +5127,251 @@ function subLinkToken(subId) {
         this.vpsUsageLoaded = true;
       },
       // 面板重启瞬间的请求会失败：3s / 15s / 60s 各补一次，之后交给手动刷新
-      scheduleVpsUsageRetry(retry) {
-        this.vpsUsageErr = true;
+      scheduleVpsUsageRetry(retry) {        this.vpsUsageErr = true;
         const tries = [3, 15, 60];
         const i = typeof retry === "number" ? retry : 0;
         if (i >= tries.length) return;
         setTimeout(() => this.loadVpsUsage(i + 1), tries[i] * 1000);
+      },
+      // 用厂商后台显示的「本周期已用」校准整机流量（补上采样开始前的历史差额）
+      async applyVpsCalib() {
+        const gb = Number(this.vpsCalibGB);
+        if (!isFinite(gb) || gb < 0) {
+          this.$message.warning("请填写厂商后台显示的已用流量（GB）");
+          return;
+        }
+        this.vpsCalibSaving = true;
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/vpsUsageBase", { usedBytes: Math.round(gb * 1073741824) });
+          if (msg && msg.success) {
+            const base = (msg.obj && msg.obj.baseBytes) || 0;
+            this.$message.success("已校准：历史差额 " + (base / 1073741824).toFixed(2) + " GB，之后自动累加");
+            this.vpsCalibGB = null;
+            await this.loadVpsUsage();
+          } else {
+            this.$message.error("校准失败：" + ((msg && msg.msg) || "未知错误"));
+          }
+        } catch (e) {
+          this.$message.error("校准失败：" + (e.message || e));
+        } finally {
+          this.vpsCalibSaving = false;
+        }
+      },
+      // ---- IP / TCP 封锁监测（家宽侧软路由探针上报）----
+      async loadVpsProbe() {
+        if (this.vpsProbeTimer) { clearTimeout(this.vpsProbeTimer); this.vpsProbeTimer = null; }
+        let next = 60000;
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/vpsProbeStatus", {});
+          if (msg && msg.success && msg.obj) {
+            this.vpsProbe = msg.obj;
+            this.syncProbeTitle();
+            if (msg.obj.tokenSet && !this.vpsProbeToken) this.loadVpsProbeToken();
+            next = this.vpsProbeOpen ? 15000 : 60000;
+          }
+        } catch (e) {
+          // 面板重启瞬间会失败，下一轮自然恢复
+        }
+        this.vpsProbeTimer = setTimeout(() => this.loadVpsProbe(), next);
+      },
+      // ---- 全球可达性（check-host 十几个国家连同一端口）----
+      async loadGlobalProbe() {
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/globalProbe", { refresh: 0 });
+          if (msg && msg.success && msg.obj) {
+            this.globalProbe = msg.obj;
+            this.fillPingPeFromProbe();
+          }
+        } catch (e) { /* 读不到就空着，点按钮再触发真实测试 */ }
+      },
+      async runGlobalProbe() {
+        this.globalProbeLoading = true;
+        const sc = this.loadSelfCheck();
+        // 端口留空 = 后端自动取第一个启用入站的端口（默认行为不变）
+        const port = parseInt(this.globalProbePort, 10) || 0;
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/globalProbe", { refresh: 1, port: port });
+          if (!msg || !msg.success || !msg.obj) {
+            this.$message.error("测试失败：" + ((msg && msg.msg) || "未知错误"));
+          } else if (msg.obj.pending) {
+            // 后端已改成后台任务，这里轮询等结果（最多约 3 分钟）
+            if (msg.obj.host && !this.globalProbe) {
+              this.globalProbe = { host: msg.obj.host, port: msg.obj.port };
+            }
+            const got = await this.pollGlobalProbe(60, 3000, port);
+            if (!got) {
+              this.$message.warning("测试还没出结果（check-host 有时很慢），稍后再点开可达性就能看到");
+            }
+          } else {
+            this.globalProbe = msg.obj;
+            this.fillPingPeFromProbe();
+          }
+        } catch (e) {
+          this.$message.error("测试失败：" + (e.message || e));
+        } finally {
+          this.globalProbeLoading = false;
+        }
+        await sc;
+      },
+      // 轮询缓存结果，直到后端把实测写完；期间旧图保持在页面上不闪空
+      async pollGlobalProbe(times, interval, port) {
+        for (let i = 0; i < times; i++) {
+          await new Promise(resolve => setTimeout(resolve, interval));
+          try {
+            const msg = await HttpUtil.post("/panel/api/inbounds/globalProbe", { refresh: 0, port: port || 0 });
+            if (msg && msg.success && msg.obj && !msg.obj.pending) {
+              this.globalProbe = msg.obj;
+              this.fillPingPeFromProbe();
+              return true;
+            }
+          } catch (e) { /* 轮询期间网络抖一下不打断，下一轮再试 */ }
+        }
+        return false;
+      },
+      async loadSelfCheck() {
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/selfCheck", {});
+          if (msg && msg.success && msg.obj) this.selfCheck = msg.obj;
+        } catch (e) { /* 自检失败不影响主流程 */ }
+      },
+      toggleGlobalProbe() {
+        this.globalProbeOpen = !this.globalProbeOpen;
+        if (this.globalProbeOpen) {
+          if (!this.globalProbe) this.loadGlobalProbe();
+          if (!this.selfCheck) this.loadSelfCheck();
+          this.fillPingPeFromProbe();
+        }
+      },
+      // 面板公网 IP：设置里填的 → 后端 refreshIP 的 ipv4（与首页「IP 地址」卡片同源）→ 本机访问地址
+      async resolveProbeHost() {
+        if (this.allSetting && this.allSetting.vpsIP) return this.allSetting.vpsIP;
+        if (this.probeHostCache) return this.probeHostCache;
+        try {
+          const msg = await HttpUtil.get("/panel/api/server/refreshIP");
+          if (msg && msg.success && msg.obj && msg.obj.ipv4) {
+            this.probeHostCache = msg.obj.ipv4;
+            return msg.obj.ipv4;
+          }
+        } catch (e) { /* 拿不到就往下兜 */ }
+        const h = (window.location.hostname || "").trim();
+        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return h;
+        return "";
+      },
+      // 打开区块时自动带出目标：默认面板公网 IP:80
+      async fillPingPeFromProbe() {
+        if (this.pingPeQuery) return;
+        const ip = await this.resolveProbeHost();
+        if (!ip) return;
+        this.pingPeTarget = ip + ":80";
+        this.pingPeQuery = this.pingPeTarget;
+      },
+      // ping.pe 区块：输入「IP:端口」直接嵌 tcp.ping.pe 看全球+国内红绿。
+      // 全球绿 + 中国红 = IP 级 TCP 封锁。
+      applyPingPe() {
+        const t = (this.pingPeTarget || "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        if (!t) return;
+        if (!/^[^\s:]+:\d{1,5}$/.test(t)) {
+          this.$message.warning("格式要 IP:端口，例如 179.255.144.221:80");
+          return;
+        }
+        this.pingPeQuery = t;
+        this.pingPeTarget = t;
+      },
+      async resetPingPe() {
+        this.pingPeQuery = "";
+        this.pingPeTarget = "";
+        const ip = await this.resolveProbeHost();
+        if (!ip) {
+          this.$message.warning("拿不到面板公网 IP，手填 IP:端口");
+          return;
+        }
+        this.pingPeQuery = ip + ":80";
+        this.pingPeTarget = this.pingPeQuery;
+      },
+      // ping.pe 有 CF 浏览器校验 + 拒绝第三方 Cookie，iframe 内嵌必被拦，只能新窗口打开
+      openPingPeTab() {
+        if (this.pingPeTarget) this.applyPingPe();
+        const url = this.pingPeFrameUrl;
+        if (!url) {
+          this.$message.warning("先填 IP:端口，或点「面板地址」");
+          return;
+        }
+        window.open(url, "_blank", "noopener");
+      },
+      ccFlag(cc) {
+        if (!cc || cc.length !== 2) return "🌐";
+        try {
+          return String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 127397 + c.charCodeAt(0)));
+        } catch (e) { return "🌐"; }
+      },
+      // 把异常状态顶到浏览器标签页标题上：面板开着不看也能瞟见
+      syncProbeTitle() {
+        const base = String(document.title || '').replace(/^(⚠︎ |📡 )/, '');
+        const s = this.vpsProbe && this.vpsProbe.status;
+        if (s === 'blocked') document.title = '⚠︎ 业务端口全不通 · ' + base;
+        else if (s === 'partial') document.title = '⚠︎ 部分端口不通 · ' + base;
+        else if (s === 'silent') document.title = '📡 探针失联 · ' + base;
+        else document.title = base;
+      },
+      async loadVpsProbeToken() {
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/vpsProbeToken", { action: "get" });
+          if (msg && msg.success && msg.obj) this.vpsProbeToken = msg.obj.token || '';
+        } catch (e) { /* 读不到就先空着 */ }
+      },
+      async genVpsProbeToken() {
+        if (this.vpsProbeToken && !confirm("重置后旧令牌立即失效，软路由上的探针要同步改成新令牌。继续？")) return;
+        this.vpsProbeTokenBusy = true;
+        try {
+          const msg = await HttpUtil.post("/panel/api/inbounds/vpsProbeToken", { action: "generate" });
+          if (msg && msg.success && msg.obj) {
+            this.vpsProbeToken = msg.obj.token;
+            this.$message.success("令牌已生成，点「复制自检命令」拿到软路由上验证");
+          } else {
+            this.$message.error("生成失败：" + ((msg && msg.msg) || "未知错误"));
+          }
+        } catch (e) {
+          this.$message.error("生成失败：" + (e.message || e));
+        } finally {
+          this.vpsProbeTokenBusy = false;
+        }
+      },
+      // 端口含义（只用于悬停提示，认不出的按「节点」算）
+      probePortName(port) {
+        const m = { 2053: "面板", 2096: "订阅", 443: "家宽出口", 2087: "节点", 8443: "节点" };
+        return m[port] || "节点";
+      },
+      // 用户视角可用性：有 app 字段就以它为准（REALITY 握手 + 出网验证），
+      // 旧探针只上报 tcp（仅内核握手），才退回 tcp。
+      probeUsable(p) {
+        if (!p) return false;
+        return p.app !== undefined && p.app !== null ? !!p.app : !!p.tcp;
+      },
+      // 复制一条 curl：在软路由上粘一下就知道「能不能连到面板 + 令牌对不对」
+      copyVpsProbeCmd() {
+        const ip = (this.allSetting && this.allSetting.vpsIP) || "179.255.144.221";
+        const panel = "https://" + ip + ":2053/dmus";
+        const cmd = "curl -sk --noproxy '*' --max-time 8 \\\n" +
+          "  -H 'X-Probe-Token: " + this.vpsProbeToken + "' \\\n" +
+          "  -H 'Content-Type: application/json' \\\n" +
+          "  -X POST '" + panel + "/panel/api/inbounds/vpsProbe' \\\n" +
+          "  -d '{\"target\":\"" + ip + "\",\"ping\":true,\"ports\":[{\"port\":443,\"tcp\":true,\"rtt\":20}]}'";
+        const done = () => this.$message.success("已复制，到软路由 root shell 里粘贴执行");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(cmd).then(done).catch(() => this.fallbackCopy(cmd, done));
+        } else {
+          this.fallbackCopy(cmd, done);
+        }
+      },
+      fallbackCopy(text, done) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); done(); } catch (e) { this.$message.warning("复制失败，请手动选中命令"); }
+        document.body.removeChild(ta);
       },
       openVpsModal() {
         // 回填必须无条件执行：之前整段被 `if (vpsName)` 包住，
@@ -5145,9 +5638,14 @@ function subLinkToken(subId) {
       // 顶部「套餐用量」卡片：进页面就拉一次，之后跟随刷新
       this.applyLatHash();
       this.loadVpsUsage();
-      // 鼠标在图表外松开时也要结束框选，否则 latBrush 卡住会让浮层一直不出现
+      // IP/TCP 封锁监测：20 秒后再拉（优先保证入站列表出图），之后按状态自行轮询
+      setTimeout(() => this.loadVpsProbe(), 1200);
+      // 全球可达性：只读缓存（有就显示，没有不触发真实测试）
+      setTimeout(() => this.loadGlobalProbe(), 1500);
       this._latUpHandler = () => { if (this.latBrush) this.onLatBrushEnd(); };
       window.addEventListener('mouseup', this._latUpHandler);
+      // 主图 viewBox 跟着容器宽度走（1:1 渲染，SVG 文字不被拉伸）
+      this.$nextTick(() => this.observeLatBox());
       // 延迟/服务器状态包较大，先让入站列表出图再拉
       setTimeout(() => this.loadSysmon(), 600);
       // 三网延迟：进页面拉一次，之后每 60 秒跟一次
@@ -5163,6 +5661,7 @@ function subLinkToken(subId) {
       HttpUtil.post('/panel/setting/all').then(msg => {
         if (msg.success && msg.obj) {
           this.allSetting = msg.obj;
+          this.fillPingPeFromProbe();
           // Populate VPS form defaults from saved settings
           if (msg.obj.vpsName) {
             this.vpsForm.vpsName = msg.obj.vpsName || '';
@@ -5296,6 +5795,8 @@ function subLinkToken(subId) {
     },
     beforeDestroy() {
       if (this._latUpHandler) window.removeEventListener('mouseup', this._latUpHandler);
+      if (this._latRO) { this._latRO.disconnect(); this._latRO = null; }
+      if (this._latWinResize) { window.removeEventListener('resize', this._latWinResize); this._latWinResize = null; }
       if (this.pingTimer) {
         clearInterval(this.pingTimer);
         this.pingTimer = null;
@@ -5304,8 +5805,118 @@ function subLinkToken(subId) {
         clearInterval(this.latencyTimer);
         this.latencyTimer = null;
       }
+      if (this.vpsProbeTimer) {
+        clearTimeout(this.vpsProbeTimer);
+        this.vpsProbeTimer = null;
+      }
     },
     computed: {
+      globalProbeTarget() {
+        if (this.globalProbe && this.globalProbe.host) {
+          return this.globalProbe.host + ":" + this.globalProbe.port;
+        }
+        return "";
+      },
+      pingPeFrameUrl() {
+        let t = this.pingPeQuery;
+        if (!t) {
+          const g = this.globalProbe;
+          if (g && g.host) t = g.host + ":" + g.port;
+          else if (this.allSetting && this.allSetting.vpsIP) t = this.allSetting.vpsIP + ":80";
+        }
+        if (!t) return "";
+        return "https://tcp.ping.pe/" + t;
+      },
+      globalProbeAgeText() {
+        if (!this.globalProbe || !this.globalProbe.at) return "";
+        const d = Math.max(0, Math.floor(Date.now() / 1000) - this.globalProbe.at);
+        if (d < 60) return d + " 秒前";
+        if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+        if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+        return Math.floor(d / 86400) + " 天前";
+      },
+      globalVerdict() {
+        const g = this.globalProbe;
+        if (!g || !g.nodes || !g.nodes.length) {
+          return { level: "idle", icon: "info-circle", text: "尚未测试。" };
+        }
+        const total = g.nodes.length;
+        const ok = g.nodes.filter((n) => n.ok).length;
+        const bad = g.nodes.filter((n) => !n.ok);
+        // 必须把「测的到底是哪个 IP:端口」写进结论，否则 12 格 vs ping.pe 的差异无法解释
+        const target = g.host ? " " + g.host + ":" + g.port : "";
+        const badNames = bad.map((n) => (n.cc || n.node || "??").toUpperCase()).join("、");
+        const p = this.vpsProbe;
+        const home = !p ? "none" : p.status || "unknown";
+        if (ok === 0) {
+          return { level: "warn", icon: "warning",
+            text: "测" + target + " 时 " + total + " 个海外探测点全部超时 → 可能是该端口真被封，也可能是 check-host 自己抽风。先用 ping.pe 复核一次，别急着重启。" };
+        }
+        // 探测点自己抖一下很常见：差 1~2 个属正常，不许报警吓人
+        const flaky = total - ok;
+        const tolerable = flaky <= Math.max(1, Math.round(total * 0.15));
+        if (flaky > 0 && tolerable) {
+          const tail = home === "blocked" ? "；但家宽侧端口全不通，问题在客户端方向，看下面自检"
+            : (home === "partial" ? "；家宽侧部分端口不通，看下面自检" : "");
+          return { level: home === "blocked" ? "bad" : "ok", icon: home === "blocked" ? "stop" : "check-circle",
+            text: "测" + target + "：" + ok + "/" + total + " 通。不通的 " + badNames + " 是那个探测点自己抽风，不是你的问题，不影响使用" + tail + "。" };
+        }
+        if (flaky > 0) {
+          return { level: "warn", icon: "warning",
+            text: "测" + target + "：" + ok + "/" + total + " 通，" + flaky + " 个不通（" + badNames + "）→ 连通性偏弱，或该端口被部分地区拦，看红格。" };
+        }
+        if (home === "ok") {
+          return { level: "ok", icon: "check-circle",
+            text: "测" + target + "：全通 + 家宽 " + p.openPorts + "/" + p.totalPorts + " 端口可用 → 双向正常，没有封锁。" };
+        }
+        if (home === "blocked") {
+          return { level: "bad", icon: "stop",
+            text: "海外 " + total + "/" + total + " 全通，但家宽侧业务端口全不通 → 典型「IP 没死、只掐业务流量」的端口级封锁/定向阻断。" };
+        }
+        if (home === "partial") {
+          return { level: "warn", icon: "warning",
+            text: "海外 " + total + "/" + total + " 全通，家宽侧部分端口不通 → 针对性阻断或个别入站配置失效，对照端口行看是哪几个。" };
+        }
+        if (home === "silent") {
+          const sc = this.selfCheck;
+          const age = this.vpsProbeAgeText || "较久";
+          if (sc) {
+            const down = (sc.ports || []).filter((p) => !p.listening || p.firewallBlocked);
+            if (down.length) {
+              return { level: "bad", icon: "close-circle",
+                text: "海外 " + total + "/" + total + " 全通，但本机自检发现端口 " + down.map((p) => p.port).join("、") + " 没在监听或被防火墙挡住 → 先修服务，这不是封锁。" };
+            }
+            if (sc.homeAlive) {
+              return { level: "bad", icon: "stop",
+                text: "海外 " + total + "/" + total + " 全通 + 本机端口正常 + 家宽在线（VPS 能 ping 通 " + sc.homeSrc + "），但探针上报已断 " + age + " → 中国方向到 VPS 的通道被拦，或软路由探针进程挂了。这是 IPv4 TCP 封锁的典型形态。" };
+            }
+            if (sc.homeSrc) {
+              return { level: "warn", icon: "exclamation-circle",
+                text: "海外 " + total + "/" + total + " 全通 + 本机端口正常，但 VPS 连不上家宽公网 IP " + sc.homeSrc + " → 家宽可能整体掉线/重播或运营商 CGNAT，先确认宽带在线。" };
+            }
+          }
+          return { level: "warn", icon: "exclamation-circle",
+            text: "海外 " + total + "/" + total + " 全通，但家宽探针已 " + age + " 无上报 → 服务器没事，中国方向暂无数据。点「点击测试」会顺带做一次本机自检。" };
+        }
+        return { level: "idle", icon: "info-circle",
+          text: "海外 " + total + "/" + total + " 全通；家宽探针未接入，中国方向无法判定。" };
+      },
+      selfCheckText() {
+        const sc = this.selfCheck;
+        if (!sc || !sc.ports || !sc.ports.length) return "";
+        const parts = [];
+        const bad = sc.ports.filter((p) => !p.listening || p.firewallBlocked);
+        if (bad.length) {
+          const why = bad.some((p) => !p.listening) ? "未监听" : "被防火墙挡";
+          parts.push("端口 " + bad.map((p) => p.port).join("/") + " " + why);
+        } else {
+          parts.push("本机 " + sc.ports.length + " 个端口都在监听");
+        }
+        if (sc.homeSrc) parts.push("家宽 " + sc.homeSrc + (sc.homeAlive ? " 反向 ping 通" : " 反向 ping 不通（国内宽带普遍封 ICMP，正常，不代表节点不可用）"));
+        const cn = (sc.egressCn || []).filter((e) => e.ok).length;
+        parts.push("VPS→国内出口 " + cn + "/" + (sc.egressCn || []).length + " 通");
+        return parts.join(" · ");
+      },
       sysCharts() {
         const list = (this.sysmon && this.sysmon.series) || [];
         const colors = ['#5b8ff9', '#5ad8a6', '#f6bd16', '#7262fd', '#78d3f8', '#9661bc', '#f6903d', '#008685', '#f08bb4', '#c2c8d5'];
@@ -5508,7 +6119,9 @@ function subLinkToken(subId) {
       },
       chartTiny() {
         return this.buildLatencyChart(this.latencyIspSeries(), {
-          width: 1000, height: 190, yTicks: 4, xTicks: 5,
+          // 宽度 = 容器真实像素宽：viewBox 与屏幕 1:1，SVG 里的文字不会被拉宽
+          width: Math.max(320, this.latBoxW || 1000), height: 190, yTicks: 4,
+          xTicks: Math.max(3, Math.min(10, Math.round(Math.max(320, this.latBoxW || 1000) / 200))),
           padLeft: 44, padBottom: 26, padTop: 10,
           bands: this.latencyIspBands(),
           loss: this.latencyLossSeries,
@@ -5776,6 +6389,154 @@ function subLinkToken(subId) {
       auditBadTotal() {
         return (this.auditRows || []).reduce((n, r) => n + (r.badCount || 0), 0);
       },
+      // 口径：优先用整机网卡（/proc/net/dev，和厂商后台一样），退回入站统计并标注
+      vpsRealOk() {
+        return !!(this.vpsUsage && this.vpsUsage.realOk);
+      },
+      vpsQuotaPercent() {
+        const u = this.vpsUsage;
+        if (!u) return 0;
+        return this.vpsRealOk ? (u.realPercent || 0) : (u.percent || 0);
+      },
+      vpsQuotaPercentText() {
+        const p = this.vpsQuotaPercent || 0;
+        return (p >= 10 ? p.toFixed(0) : p.toFixed(1)) + '%';
+      },
+      vpsQuotaSource() {
+        if (!this.vpsUsage) return '';
+        return this.vpsRealOk ? '整机' : '入站';
+      },
+      vpsQuotaSourceTip() {
+        const u = this.vpsUsage;
+        if (!u) return '';
+        if (this.vpsRealOk) {
+          let t = '整机网卡双向累计（' + (u.netIfaces || '—') + '），与 VPS 厂商后台同口径：'
+            + '按每月 ' + u.resetDay + ' 日归零，' + this.fmtDate((u.realSince || 0) * 1000) + ' 起统计；'
+            + '换成 1TB = 1024GB 的十进制换算也比对一下。\n'
+            + '面板入站统计（Xray 双向、历史累计）为 ' + SizeFormatter.sizeFormat(u.usedBytes) + '，两者口径不同，别直接对比。';
+          if (u.warnings && u.warnings.length) t += '\n' + u.warnings.join('\n');
+          return t;
+        }
+        return '整机网卡流量不可用，暂用入站统计口径：'
+          + SizeFormatter.sizeFormat(u.usedBytes) + '（Xray 双向累计，跨周期不清零）'
+          + (u.warnings && u.warnings.length ? '\n' + u.warnings.join('\n') : '');
+      },
+      vpsQuotaUsedText() {
+        const u = this.vpsUsage;
+        if (!u) {
+          // 读取失败 ≠ 没配套餐：别让人以为数据丢了
+          if (this.vpsUsageErr) return "读取失败，刷新页面重试";
+          return this.vpsUsageLoaded ? "未设置套餐" : "···";
+        }
+        if (!u.quotaBytes) return "未设置套餐";
+        return SizeFormatter.sizeFormat(this.vpsRealOk ? u.realUsedBytes : u.usedBytes);
+      },
+      // 探针（家宽软路由）里可能还留着早先删掉的端口——换过端口没同步，或入站删了没改脚本。
+      // 这些端口在本机根本不存在，算进「不可用」只会给出「37087 不可用」这种误导性告警，
+      // 所以这里只统计「当前启用入站里真实存在的端口」；过滤后一个都不剩时退回原始数据。
+      vpsProbeLive() {
+        const p = this.vpsProbe;
+        if (!p) return null;
+        const raw = (p.last && p.last.ports) || [];
+        if (!raw.length) return p;
+        const live = {};
+        (this.inbounds || []).forEach((ib) => {
+          if (ib && ib.enable) live[Number(ib.port)] = true;
+        });
+        const kept = raw.filter((x) => live[Number(x.port)]);
+        if (!kept.length) return p;
+        const open = kept.filter((x) => this.probeUsable(x)).length;
+        let status = "partial";
+        if (open === kept.length) status = "ok";
+        else if (open === 0) status = "blocked";
+        if (status === (p.status || "")) return p;
+        return Object.assign({}, p, {
+          status: status,
+          openPorts: open,
+          totalPorts: kept.length,
+          last: Object.assign({}, p.last, { ports: kept }),
+        });
+      },
+      vpsProbeIcon() {
+        const s = this.vpsProbeLive && this.vpsProbeLive.status;
+        if (s === "blocked") return "close-circle";
+        if (s === "partial") return "exclamation-circle";
+        if (s === "silent") return "disconnect";
+        return "check-circle";
+      },
+      vpsProbePingOk() {
+        return !!(this.vpsProbe && this.vpsProbe.last && this.vpsProbe.last.ping);
+      },
+      vpsProbeAgeText() {
+        if (!this.vpsProbe || !this.vpsProbe.lastAt) return "从未上报";
+        const now = this.vpsProbe.now || Math.floor(Date.now() / 1000);
+        const d = Math.max(0, now - this.vpsProbe.lastAt);
+        if (d < 60) return d + " 秒前";
+        if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+        if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+        return Math.floor(d / 86400) + " 天前";
+      },
+      vpsProbeTitle() {
+        const l = this.vpsProbeLive;
+        if (!l) return "未接入探针";
+        if (l.status === "silent") return "探针失联";
+        const ports = (l.last && l.last.ports) || [];
+        const bad = ports.filter((x) => !this.probeUsable(x));
+        if (!bad.length) return "链路正常";
+        if (bad.length === ports.length) return "业务端口全不通";
+        return "部分端口不通";
+      },
+      vpsProbeSub() {
+        const l = this.vpsProbeLive;
+        if (!l) return "";
+        if (l.status === "silent") return "最后上报 " + this.vpsProbeAgeText;
+        // 不再给「2/3 端口可用」这种要人二次换算的计分，直接说哪几个通、哪几个不通
+        const ports = (l.last && l.last.ports) || [];
+        const ok = ports.filter((x) => this.probeUsable(x)).map((x) => String(x.port));
+        const bad = ports.filter((x) => !this.probeUsable(x)).map((x) => String(x.port));
+        const parts = [];
+        if (!bad.length) {
+          const fastest = ports.filter((x) => this.probeUsable(x) && x.rtt > 0).sort((a, b) => a.rtt - b.rtt)[0];
+          parts.push("节点端口全通" + (fastest ? "（" + fastest.port + " " + fastest.rtt + "ms）" : ""));
+        } else if (!ok.length) {
+          parts.push("节点端口全不通：" + bad.join("/"));
+        } else {
+          parts.push(ok.join("/") + " 通");
+          parts.push(bad.join("/") + " 不通");
+        }
+        parts.push(this.vpsProbeAgeText);
+        return parts.join(" · ");
+      },
+      vpsProbeDiag() {
+        const p = this.vpsProbe;
+        if (!p) return "";
+        switch (p.status) {
+          case "ok":
+            return "全部端口真实可用：探针从家宽侧对每个端口走了完整链路（REALITY 握手 → VLESS 认证 → 经 VPS 出网 → 比对出口 IP），全部通过。";
+          case "blocked":
+            return "管理端口（面板）还能收到上报，但业务端口全部不可用 —— 可能是端口级封锁（IP 没被整体封死，只是节点端口被掐），也可能是 xray 入站挂了或 REALITY 参数变了。先看入站体检，再决定换端口还是套 CDN。";
+          case "partial":
+            return "部分端口不可用：握手或出网这一步失败。先确认这些入站仍在启用状态、REALITY 参数（pbk/sid/SNI）与订阅一致，再看是否被针对性阻断。";
+          case "silent":
+            return "面板自身在线（这个页面就是它提供的），但已超过 " + (p.timeout || 180) + " 秒没收到家宽探针上报 —— 问题在家宽侧（软路由 / 宽带 / 探针进程），或者整条路径被完全封死。先登软路由确认探针还在跑。";
+        }
+        return "";
+      },
+      vpsProbeHistory() {
+        const h = (this.vpsProbe && this.vpsProbe.history) || [];
+        const label = { ok: "正常", partial: "部分不通", blocked: "端口全不通", silent: "探针失联", unknown: "未接入" };
+        const pad = (n) => (n < 10 ? "0" + n : "" + n);
+        return h.filter((x) => x.from !== x.to).slice(-8).reverse().map((x) => {
+          const d = new Date(x.at * 1000);
+          return {
+            timeText: pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()),
+            fromText: label[x.from] || x.from,
+            toText: label[x.to] || x.to,
+            to: x.to,
+            note: x.note || "",
+          };
+        });
+      },
       vpsQuotaTitle() {
         const u = this.vpsUsage;
         if (!u) {
@@ -5784,16 +6545,17 @@ function subLinkToken(subId) {
           return this.vpsUsageLoaded ? "未设置套餐" : "···";
         }
         if (!u.quotaBytes) return "未设置套餐";
-        return SizeFormatter.sizeFormat(u.usedBytes) + " / " + u.quotaGB + " GB";
+        const used = this.vpsRealOk ? u.realUsedBytes : u.usedBytes;
+        return SizeFormatter.sizeFormat(used) + " / " + u.quotaGB + " GB";
       },
       vpsQuotaColor() {
-        const p = this.vpsUsage ? (this.vpsUsage.percent || 0) : 0;
+        const p = this.vpsQuotaPercent || 0;
         if (p >= 95) return '#ff4d4f';
         if (p >= 80) return '#fa8c16';
         return '#1890ff';
       },
       vpsQuotaIcon() {
-        const p = this.vpsUsage ? (this.vpsUsage.percent || 0) : 0;
+        const p = this.vpsQuotaPercent || 0;
         if (p >= 95) return 'warning';
         if (p >= 80) return 'clock-circle';
         return 'dashboard';
@@ -5948,7 +6710,7 @@ function subLinkToken(subId) {
   .lat-scope .ant-select-selection--multiple .ant-select-selection__choice { font-size: 11px; height: 20px; line-height: 18px; margin: 1px 2px 1px 0; padding: 0 6px; border-radius: 999px; background: rgba(17,24,39,.05); border: none; }
   .lat-scope .ant-select-selection { border-radius: 999px; border-color: rgba(17, 24, 39, .1); }
   .lat-scope .ant-select-selection__rendered { margin: 0 8px; font-size: 11px; line-height: 22px; }  .lat-chart-title { font-size: 12px; font-weight: 600; color: rgba(0, 0, 0, .72); }
-  .lat-unit { font-style: normal; font-weight: 400; font-size: 10px; color: #bfbfbf; margin-left: 2px; }
+  .lat-unit { font-style: normal; font-weight: 400; font-size: 10px; color: #bfbfbf; margin: 0 4px 0 2px; }
   .lat-legend-chip { display: inline-flex; align-items: center; gap: 4px; }
   .lat-legend-chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
   .lat-legend-chip b { font-weight: 500; color: rgba(0, 0, 0, .65); }
@@ -6216,5 +6978,208 @@ function subLinkToken(subId) {
   .lat-smooth-slider { width: 96px; }
   .inbounds-page.dark .lat-smooth-label, .inbounds-page.dark .lat-clear-chip { color: rgba(255, 255, 255, .5); }  .lat-city-dashes { display: none; }
   }
+
+  /* ===== 2026-11-17 视觉重做：套餐用量卡 + 三网延迟卡片排版 ===== */
+  /* 顶部「套餐用量」：标题 / 数值 / 进度 / 副行 四层，各自独占一行，不再互相挤压 */
+  .vps-quota { cursor: pointer; min-width: 0; }
+  .vps-quota-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(0, 0, 0, .45); margin-bottom: 3px; }
+  .vps-quota-label { white-space: nowrap; }
+  .vps-quota-src {
+    font-size: 9.5px; line-height: 15px; padding: 0 5px; border-radius: 999px; white-space: nowrap;
+    color: #1677ff; background: rgba(24, 144, 255, .1); border: 1px solid rgba(24, 144, 255, .22);
+  }
+  .vps-quota-src-fallback { color: #d46b08; background: rgba(250, 140, 22, .12); border-color: rgba(250, 140, 22, .3); }
+  .vps-quota-val { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; font-size: clamp(16px, 1.32vw, 20px); line-height: 26px; font-variant-numeric: tabular-nums; }
+  .vps-quota-val .anticon { font-size: 13px; }
+  .vps-quota-val b, .vps-quota-cap { white-space: nowrap; }
+  .vps-quota-val b { font-weight: 600; }
+  .vps-quota-cap { font-size: 12.5px; font-weight: 400; color: rgba(0, 0, 0, .38); }
+  .inbounds-page.dark .vps-quota-cap { color: rgba(255, 255, 255, .4); }
+  .vps-quota-bar { margin: 5px 0 0; line-height: 1; }
+  .vps-quota-bar .ant-progress-inner { background: rgba(17, 24, 39, .07); }
+  .vps-quota-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 4px; font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
+  .vps-quota-dot { opacity: .4; }
+  .vps-quota-sub > span:first-child { font-weight: 600; }
+  .vps-quota-io { color: rgba(0, 0, 0, .4); font-size: 10.5px; }
+  .inbounds-page.dark .vps-quota-head { color: rgba(255, 255, 255, .5); }
+  .inbounds-page.dark .vps-quota-io { color: rgba(255, 255, 255, .45); }
+  .inbounds-page.dark .vps-quota-bar .ant-progress-inner { background: rgba(255, 255, 255, .1); }
+
+  /* 三网延迟：头部拆成「标题 + 开关」一行、「测点图例」一行，行距固定，不再一坨挤在一起 */
+  .lat-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+  .lat-head-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .lat-head-row .lat-help-btn { margin-left: auto; }
+  .lat-head-div { width: 1px; height: 16px; background: rgba(17, 24, 39, .1); }
+  .lat-metric-group .ant-radio-button-wrapper,
+  .lat-mode-group .ant-radio-button-wrapper { font-size: 11px; padding: 0 9px; height: 22px; line-height: 20px; }
+  .lat-legend-row {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px;
+    padding: 5px 10px; border-radius: 8px;
+    background: rgba(17, 24, 39, .028); border: 1px solid rgba(17, 24, 39, .06);
+  }
+  .lat-legend-cap { font-size: 10px; color: rgba(0, 0, 0, .35); letter-spacing: .3px; white-space: nowrap; }
+  .lat-legend-row .ant-checkbox-wrapper { margin: 0; }
+  .lat-legend-row .ant-checkbox-wrapper { margin: 0; }
+  .lat-legend-row .lat-chip { font-size: 11px; }
+  .lat-head-row .lat-hint-text { margin-left: auto; font-size: 10.5px; color: rgba(0, 0, 0, .42); white-space: nowrap; }
+  .lat-head-row .lat-help-btn { margin-left: 10px; }
+  .inbounds-page.dark .lat-legend-row { background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .08); }
+  .inbounds-page.dark .lat-legend-cap, .inbounds-page.dark .lat-legend-row .lat-hint-text { color: rgba(255, 255, 255, .42); }
+  .lat-strip-track { fill: rgba(17, 24, 39, .05); }
+  .inbounds-page.dark .lat-strip-track { fill: rgba(255, 255, 255, .07); }
+
+  /* 丢包条带图例：从 SVG 里搬出来放图下方，颜色与实际分级一致，不再压横轴刻度 */
+  .lat-strip-legend {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 3px 14px;
+    margin: 3px 0 0; padding: 4px 2px 0; font-size: 10.5px; color: rgba(0, 0, 0, .45);
+  }
+  .lat-strip-cap { color: rgba(0, 0, 0, .35); letter-spacing: .3px; }
+  .lat-strip-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .lat-strip-sw { width: 12px; height: 4px; border-radius: 2px; display: inline-block; }
+  .lat-strip-x b { color: rgba(120, 120, 120, .85); font-weight: 600; }
+  .lat-strip-tail { margin-left: auto; color: rgba(0, 0, 0, .3); font-variant-numeric: tabular-nums; }
+  .inbounds-page.dark .lat-strip-legend,
+  .inbounds-page.dark .lat-strip-cap,
+  .inbounds-page.dark .lat-strip-tail { color: rgba(255, 255, 255, .42); }
+
+  /* 主图：宽度由 JS 按容器像素给 viewBox，高度固定，文字不再被横向拉伸 */
+  .lat-trend { display: block; width: 100%; height: 190px; }
+
+  /* 套餐设置弹窗里的用量说明：两种口径分行列出，别糊成一段 */
+  .vps-modal-usage { font-size: 12px; line-height: 1.9; color: rgba(0, 0, 0, .58); }
+  .vps-modal-usage b { color: rgba(0, 0, 0, .72); font-weight: 600; }
+  .vps-modal-cycle { color: rgba(0, 0, 0, .42); font-variant-numeric: tabular-nums; }
+  .vps-modal-warn { color: #d46b08; }
+  .vps-calib { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .vps-calib-unit { font-size: 12px; color: rgba(0, 0, 0, .42); }
+  .vps-calib-hint { flex: 1 1 260px; min-width: 200px; font-size: 11.5px; line-height: 1.6; color: rgba(0, 0, 0, .4); }
+  .inbounds-page.dark .vps-calib-unit,
+  .inbounds-page.dark .vps-calib-hint { color: rgba(255, 255, 255, .42); }
+  .inbounds-page.dark .vps-modal-usage { color: rgba(255, 255, 255, .6); }
+  .inbounds-page.dark .vps-modal-usage b { color: rgba(255, 255, 255, .82); }
+  .inbounds-page.dark .vps-modal-cycle { color: rgba(255, 255, 255, .42); }
+
+  /* ---------- IP / TCP 封锁监测条 ---------- */
+  .probe-card { margin-bottom: 0; border: none; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+  .probe-card .ant-card-body { padding: 0 !important; }
+  .probe-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 9px 14px; min-height: 42px; box-sizing: border-box; }
+  .probe-icon { font-size: 17px; flex: 0 0 auto; }
+  .probe-title { font-size: 14.5px; font-weight: 700; letter-spacing: .2px; }
+  .probe-sub { font-size: 12.5px; }
+  .probe-spacer { flex: 1 1 auto; }
+  .probe-src { font-size: 11.5px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .probe-more { padding: 0 4px !important; }
+
+  /* ok：低调，正常时不该抢注意力 */
+  .probe-card.probe-ok { background: rgba(82, 196, 26, .07); }
+  .probe-card.probe-ok .probe-icon,
+  .probe-card.probe-ok .probe-title { color: #389e0d; }
+  .probe-card.probe-ok .probe-sub { color: rgba(0, 0, 0, .5); }
+  .probe-card.probe-ok .probe-src { color: rgba(0, 0, 0, .35); }
+
+  /* partial：橙，提醒但不刺眼 */
+  .probe-card.probe-partial { background: rgba(250, 173, 20, .14); }
+  .probe-card.probe-partial .probe-icon,
+  .probe-card.probe-partial .probe-title { color: #d48806; }
+  .probe-card.probe-partial .probe-sub { color: rgba(0, 0, 0, .55); }
+  .probe-card.probe-partial .probe-src { color: rgba(0, 0, 0, .38); }
+
+  /* blocked：整条实色红底白字 —— 唯一需要抢注意力的状态 */
+  .probe-card.probe-blocked { background: #f4664a; box-shadow: 0 2px 12px rgba(244, 102, 74, .38); }
+  .probe-card.probe-blocked .probe-head { animation: probe-pulse 1.9s ease-in-out infinite; }
+  .probe-card.probe-blocked .probe-icon,
+  .probe-card.probe-blocked .probe-title,
+  .probe-card.probe-blocked .probe-sub,
+  .probe-card.probe-blocked .probe-src { color: #fff; }
+  .probe-card.probe-blocked .probe-sub { opacity: .9; }
+  .probe-card.probe-blocked .probe-more.ant-btn,
+  .probe-card.probe-blocked .probe-more.ant-btn.ant-btn-link { color: #fff !important; background: transparent !important; }
+  .probe-card.probe-blocked .probe-more.ant-btn:hover { color: #fff !important; opacity: .75; }
+  @keyframes probe-pulse { 0%, 100% { background: #f4664a; } 50% { background: #e04a26; } }
+
+  /* silent：灰蓝，表达「不知道」而不是「肯定坏了」 */
+  .probe-card.probe-silent { background: rgba(114, 132, 154, .15); }
+  .probe-card.probe-silent .probe-icon,
+  .probe-card.probe-silent .probe-title { color: #46586b; }
+  .probe-card.probe-silent .probe-sub { color: rgba(0, 0, 0, .5); }
+  .probe-card.probe-silent .probe-src { color: rgba(0, 0, 0, .35); }
+
+  /* 全球可达性网格 */
+  .probe-global { padding: 8px 14px 10px; border-top: 1px dashed rgba(0, 0, 0, .12); background: rgba(255, 255, 255, .45); }
+  .probe-global-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.probe-global-note-inline { font-size: 11px; color: rgba(0, 0, 0, .45); }
+.probe-pingpe-frame { width: 100%; height: 72vh; min-height: 520px; margin-top: 8px; border: 0; border-radius: 6px; background: #fff; }
+  .probe-global-target { font-size: 12.5px; font-weight: 600; }
+  .probe-global-age { font-size: 11px; color: rgba(0, 0, 0, .45); }
+  .probe-global-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .probe-global-cell { display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 5px 7px; border-radius: 6px; line-height: 1.3; }
+  .probe-global-cell .probe-global-flag { font-size: 16px; }
+  .probe-global-cell .probe-global-cc { font-size: 10px; font-weight: 700; letter-spacing: .4px; }
+  .probe-global-cell .probe-global-ms { font-size: 10px; opacity: .85; }
+  .probe-global-cell.ok { background: rgba(82, 196, 26, .16); color: #237804; }
+  .probe-global-cell.bad { background: rgba(244, 102, 74, .2); color: #d4380d; }
+  .probe-global-empty { margin-top: 9px; font-size: 12px; color: rgba(0, 0, 0, .5); }
+  .probe-verdict { margin-top: 8px; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.5; display: flex; align-items: flex-start; gap: 6px; border: 1px solid transparent; }
+  .probe-verdict .anticon { margin-top: 2px; flex: none; }
+  .probe-verdict.verdict-ok { background: #f6ffed; border-color: #b7eb8f; color: #237804; }
+  .probe-verdict.verdict-warn { background: #fffbe6; border-color: #ffe58f; color: #ad6800; }
+  .probe-verdict.verdict-bad { background: #fff1f0; border-color: #ffa39e; color: #a8071a; }
+  .probe-verdict.verdict-idle { background: #fafafa; border-color: #e8e8e8; color: #595959; }
+  .probe-selfcheck { margin-top: 6px; font-size: 11px; line-height: 1.5; color: rgba(0, 0, 0, .55); }
+  .probe-global-note { margin-top: 8px; font-size: 11px; line-height: 1.5; color: rgba(0, 0, 0, .42); }
+
+  .probe-detail { padding: 0 14px 10px; background: transparent; }
+  .probe-ports { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 9px; border-top: 1px dashed rgba(0, 0, 0, .12); }
+  .probe-port { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px; padding: 4px 8px; border-radius: 5px; line-height: 1.25; background: rgba(255, 255, 255, .72); }
+  .probe-port b { font-size: 12px; font-weight: 600; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .probe-port span { font-size: 10.5px; }
+  .probe-port.ok { background: rgba(82, 196, 26, .16); color: #389e0d; }
+  .probe-port.bad { background: rgba(244, 102, 74, .18); color: #d4380d; }
+  .probe-port.dim { background: rgba(0, 0, 0, .05); color: rgba(0, 0, 0, .35); }
+  .probe-port.ping { margin-left: 4px; }
+
+  .probe-global-verdict { display: flex; align-items: flex-start; gap: 7px; margin-top: 9px; padding: 7px 10px; border-radius: 6px; font-size: 12.5px; line-height: 1.55; }
+  .probe-global-verdict.is-ok { background: rgba(82, 196, 26, .12); color: #237804; }
+  .probe-global-verdict.is-warn { background: rgba(250, 173, 20, .14); color: #ad6800; }
+  .probe-global-verdict.is-bad { background: rgba(244, 102, 74, .14); color: #d4380d; }
+
+  .probe-diag { margin-top: 8px; font-size: 12px; line-height: 1.65; color: rgba(0, 0, 0, .62); }
+  .probe-token { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+  .probe-token-label { font-size: 12px; color: rgba(0, 0, 0, .45); }
+  .probe-token-val { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, .05); font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+  .probe-token-none { font-size: 11.5px; color: rgba(0, 0, 0, .35); }
+
+  .probe-history { margin-top: 10px; }
+  .probe-history-title { font-size: 11.5px; color: rgba(0, 0, 0, .4); margin-bottom: 4px; }
+  .probe-history-row { display: flex; gap: 10px; font-size: 11.5px; line-height: 1.9; border-bottom: 1px dotted rgba(0, 0, 0, .06); }
+  .probe-history-time { flex: 0 0 76px; color: rgba(0, 0, 0, .38); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .probe-history-state { flex: 0 0 auto; color: rgba(0, 0, 0, .6); }
+  .probe-history-note { flex: 1 1 auto; color: rgba(0, 0, 0, .42); word-break: break-all; }
+  .probe-history-row.to-blocked .probe-history-state { color: #d4380d; }
+  .probe-history-row.to-partial .probe-history-state { color: #d48806; }
+  .probe-history-row.to-ok .probe-history-state { color: #389e0d; }
+
+  .inbounds-page.dark .probe-card.probe-ok { background: rgba(82, 196, 26, .12); }
+  .inbounds-page.dark .probe-card.probe-ok .probe-title { color: #73d13d; }
+  .inbounds-page.dark .probe-card.probe-partial { background: rgba(250, 173, 20, .16); }
+  .inbounds-page.dark .probe-card.probe-partial .probe-title { color: #fadb14; }
+  .inbounds-page.dark .probe-card.probe-silent { background: rgba(114, 132, 154, .22); }
+  .inbounds-page.dark .probe-card.probe-silent .probe-title { color: rgba(255, 255, 255, .8); }
+  .inbounds-page.dark .probe-sub,
+  .inbounds-page.dark .probe-card.probe-silent .probe-sub,
+  .inbounds-page.dark .probe-card.probe-ok .probe-sub { color: rgba(255, 255, 255, .55); }
+  .inbounds-page.dark .probe-src,
+  .inbounds-page.dark .probe-token-label,
+  .inbounds-page.dark .probe-token-none,
+  .inbounds-page.dark .probe-history-title,
+  .inbounds-page.dark .probe-history-time,
+  .inbounds-page.dark .probe-history-note { color: rgba(255, 255, 255, .42); }
+  .inbounds-page.dark .probe-diag { color: rgba(255, 255, 255, .65); }
+  .inbounds-page.dark .probe-ports { border-top-color: rgba(255, 255, 255, .14); }
+  .inbounds-page.dark .probe-port { background: rgba(255, 255, 255, .09); }
+  .inbounds-page.dark .probe-port.dim { color: rgba(255, 255, 255, .4); }
+  .inbounds-page.dark .probe-token-val { background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .8); }
+  .inbounds-page.dark .probe-history-row { border-bottom-color: rgba(255, 255, 255, .08); }
+  .inbounds-page.dark .probe-history-state { color: rgba(255, 255, 255, .6); }
 </style>
 {{ template "page/body_end" .}}

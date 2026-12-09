@@ -49,6 +49,16 @@ func (a *ShopController) getOrders(c *gin.Context) {
 	jsonObj(c, orders, err)
 }
 
+// firstNonEmpty 返回第一个非空的表单值。不同收款网关的金额字段名不一样，挨个试。
+func firstNonEmpty(form map[string]string, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(form[k]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // selfPayNotify 是自建第四方收款的到账回调（公网可达、免登录，靠签名校验）。
 func (a *ShopController) SelfPayNotify(c *gin.Context) {
 	// 必须先解析表单：不然 PostForm 是空的，验签会一直报「回调缺少签名」
@@ -72,12 +82,27 @@ func (a *ShopController) SelfPayNotify(c *gin.Context) {
 		return
 	}
 	outTradeNo := strings.TrimSpace(form["out_trade_no"])
-	idStr := strings.TrimPrefix(outTradeNo, "xxui-")
-	id, _ := strconv.Atoi(idStr)
-	if id <= 0 {
+	id, perr := service.ParseShopOrderID(outTradeNo)
+	if perr != nil {
 		logger.Warning("[shop] 自建收款回调订单号异常: ", outTradeNo)
 		c.String(200, "fail")
 		return
+	}
+	// 金额必须与订单一致：签名只证明「这条回调来自网关」，不证明「这一单付了多少钱」。
+	// 只认以「元」为单位的字段。total_fee 之类是微信/支付宝原生通知的「分」，
+	// 拿它直接比会让每一笔都判不符（¥10 收到 "1000"），网关就会无限重试。
+	if money := firstNonEmpty(form, "money", "amount", "price", "pay_price"); money != "" {
+		order, oerr := a.shopService.GetOrder(id)
+		if oerr != nil {
+			logger.Warning("[shop] 自建收款回调查订单失败 #", id, ": ", oerr)
+			c.String(200, "fail")
+			return
+		}
+		if !service.PriceEqual(service.NormalizePrice(order.Price), money) {
+			logger.Warning("[shop] 自建收款回调金额不符：订单 #", id, " 应收 ", order.Price, "，回调 ", money)
+			c.String(200, "fail")
+			return
+		}
 	}
 	var bot service.Tgbot
 	bot.ApproveShopOrderFromPanel(id)
@@ -191,22 +216,22 @@ func (a *ShopController) BufPayNotify(c *gin.Context) {
 			detail.WriteString(fmt.Sprintf("%s=%q ", k, c.Request.PostForm.Get(k)))
 		}
 		logger.Warning("[bufpay] 回调校验失败: ", err, " | 参数: ", detail.String())
-		// 兜底：订单号和金额都对得上时，提醒管理员手动确认，别因为验签失败丢单
-		if id, perr := strconv.Atoi(strings.TrimSpace(orderId)); perr == nil {
-			if o, ge := a.shopService.GetOrder(id); ge == nil && o.Status == "pending" &&
+		// 兜底：订单号和金额都对得上时提醒管理员人工核对。
+		// 注意这里回 400 而不是 200 —— 回 200 等于告诉 BufPay「已收到」，
+		// 它就不再重试，而我们的 20 秒对账轮询虽然能补开，通知却断在这里。
+		if id, perr := service.ParseShopOrderID(orderId); perr == nil {
+			if o, ge := a.shopService.GetOrder(id); ge == nil && service.CanClaimOrder(o.Status) &&
 				service.PriceEqual(service.NormalizePrice(o.Price), payPrice) {
 				var bot service.Tgbot
 				bot.NotifyShopSuspiciousNotify(o, detail.String())
-				c.String(http.StatusOK, "success")
-				return
 			}
 		}
 		c.String(http.StatusBadRequest, "fail")
 		return
 	}
 
-	if order.Status != "pending" {
-		// 已处理过（重复回调），直接回 success 让 BufPay 停止重试
+	if order.Status == "approved" {
+		// 已经开通过，这是重复回调，回 success 让 BufPay 停止重试。
 		c.String(http.StatusOK, "success")
 		return
 	}

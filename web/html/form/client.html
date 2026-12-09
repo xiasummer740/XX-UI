@@ -152,6 +152,21 @@
       </template>
     </a-input-number>
   </a-form-item>
+  <!-- 允许 BT 开关：默认关（受全局 BT 屏蔽），自用节点可手动打开放行 -->
+  <a-form-item>
+    <template slot="label">
+      <a-tooltip>
+        <template slot="title">
+          <span>开启后该用户不受全局 BT 屏蔽影响。仅对未加密 BT 握手生效，加密 BT（如 MSE/PE）无法识别。</span>
+        </template>
+        <span>
+          允许 BT
+          <a-icon type="question-circle"></a-icon>
+        </span>
+      </a-tooltip>
+    </template>
+    <a-switch v-model="client.allowBt" />
+  </a-form-item>
   <a-form-item v-if="client.email" label='{{ i18n "comment" }}'>
     <a-input v-model.trim="client.comment"></a-input>
   </a-form-item>

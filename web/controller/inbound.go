@@ -1,8 +1,12 @@
 package controller
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -66,8 +70,19 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/suggestReality", a.suggestReality)
 	// 同步防火墙：把启用入站的端口在 ufw 里补齐放行
 	g.POST("/syncFirewall", a.syncFirewall)
+	// 失效规则体检 / 清理：只碰本面板自己加的规则，四道闸见 service/firewall.go
+	g.POST("/firewallCleanupPlan", a.firewallCleanupPlan)
+	g.POST("/firewallCleanupApply", a.firewallCleanupApply)
 	// 整机流量用量：套餐额度 / 本周期已用 / 阈值 / 剩余天数
 	g.POST("/vpsUsage", a.vpsUsage)
+	g.POST("/vpsUsageBase", a.vpsUsageBase)
+	// IP/TCP 封锁监测：前端读状态（写入由外部探针走免登录的 /vpsProbe）
+	g.POST("/vpsProbeStatus", a.vpsProbeStatus)
+	g.POST("/vpsProbeToken", a.vpsProbeToken)
+	// 全球可达性：check-host 十几个国家连同一端口，海外全绿/中国全红一目了然
+	g.POST("/globalProbe", a.globalProbe)
+	// 面板自主诊断：本机监听 / 防火墙 / 家宽反向 ping / VPS 出口，探针失联时区分「封锁」还是「本地问题」
+	g.POST("/selfCheck", a.selfCheck)
 	// 入站体检：一次性查出「为什么连不上」，并支持按项修复
 	g.POST("/audit", a.auditInbounds)
 	g.POST("/probeState", a.probeState)
@@ -677,6 +692,179 @@ func (a *InboundController) vpsUsage(c *gin.Context) {
 	jsonObj(c, usage, err)
 }
 
+// vpsUsageBase 用厂商后台显示的「本周期已用」校准整机流量采样。
+// 本地面板只能从部署/开机那一刻开始计，之前的差额靠这里补一次。
+func (a *InboundController) vpsUsageBase(c *gin.Context) {
+	var req struct {
+		UsedBytes int64   `json:"usedBytes" form:"usedBytes"`
+		UsedGB    float64 `json:"usedGB" form:"usedGB"`
+	}
+	if err := c.ShouldBind(&req); err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	used := req.UsedBytes
+	if used <= 0 && req.UsedGB > 0 {
+		used = int64(req.UsedGB * 1024 * 1024 * 1024)
+	}
+	if used < 0 {
+		used = 0
+	}
+	base, err := service.SetVPSNetBase(used)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, map[string]any{"baseBytes": base, "usedBytes": used}, nil)
+}
+
+// vpsProbeStatus 返回外部探针的封锁监测状态（前端轮询）。
+// 顺带做一次超时判定：太久没上报就在这里降级成 silent。
+func (a *InboundController) vpsProbeStatus(c *gin.Context) {
+	var ss service.SettingService
+	timeout := ss.GetVPSProbeTimeout()
+	st := service.GetVPSProbeStatus(timeout)
+	token, _ := ss.GetVPSProbeToken()
+	jsonObj(c, map[string]any{
+		"status":     st.Status,
+		"prevStatus": st.PrevStatus,
+		"since":      st.Since,
+		"lastAt":     st.LastAt,
+		"openPorts":  st.OpenPorts,
+		"totalPorts": st.TotalPorts,
+		"downTimes":  st.DownTimes,
+		"okSec":      st.OkSec,
+		"badSec":     st.BadSec,
+		"last":       st.Last,
+		"history":    st.History,
+		"timeout":    timeout,
+		"now":        time.Now().Unix(),
+		"tokenSet":   strings.TrimSpace(token) != "",
+	}, nil)
+}
+
+// globalProbe 触发一次全球多点可达性实测（check-host 十几个国家连同一端口）。
+// refresh=0 只读缓存（无缓存返回 pending），refresh=1 强制跑一次真实测试。
+func (a *InboundController) globalProbe(c *gin.Context) {
+	var req struct {
+		Host    string `json:"host" form:"host"`
+		Port    int    `json:"port" form:"port"`
+		Refresh int    `json:"refresh" form:"refresh"`
+	}
+	_ = c.ShouldBind(&req)
+	host, defPort := service.GlobalReachDefaultTarget()
+	// 允许管理员显式指定被测 IP（换 IP 后测新 IP 等场景）；只收 IP 字面量，防域名 SSRF。
+	if req.Host != "" {
+		if ip := net.ParseIP(req.Host); ip != nil {
+			host = req.Host
+		}
+	}
+	if host == "" {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), fmt.Errorf("取不到本机公网 IPv4"))
+		return
+	}
+	port := req.Port
+	if port <= 0 {
+		port = defPort
+	}
+	if req.Refresh == 0 {
+		if r := service.GetGlobalReach(host, port); r != nil {
+			jsonObj(c, r, nil)
+			return
+		}
+		jsonObj(c, map[string]any{"pending": true, "host": host, "port": port}, nil)
+		return
+	}
+	// refresh=1：不在这里等实测跑完。check-host 的轮询最坏要一两分钟，
+	// 同步等会把浏览器和 gin 一起挂住。有旧图就先给旧图，没有就返回 pending，
+	// 后台跑完写缓存，前端轮询 refresh=0 取。
+	r, started := service.TriggerGlobalReachability(host, port)
+	if r != nil {
+		jsonObj(c, r, nil)
+		return
+	}
+	jsonObj(c, map[string]any{"pending": true, "host": host, "port": port, "started": started}, nil)
+}
+
+// selfCheck 面板自主诊断：本机监听 / 防火墙 / 家宽反向 ping / VPS 出口。
+// 全部在面板进程内完成，不依赖外部探针。探针失联时用于区分「封锁」还是「本地问题」。
+func (a *InboundController) selfCheck(c *gin.Context) {
+	jsonObj(c, service.RunSelfCheck(), nil)
+}
+
+// vpsProbeToken 读取 / 生成 / 设置探针上报令牌。
+// 令牌只在登录态下可见，探针用它换一个「无需 session 即可上报」的资格。
+func (a *InboundController) vpsProbeToken(c *gin.Context) {
+	var req struct {
+		Action string `json:"action" form:"action"`
+		Token  string `json:"token" form:"token"`
+	}
+	_ = c.ShouldBind(&req)
+	var ss service.SettingService
+	switch req.Action {
+	case "generate":
+		buf := make([]byte, 24)
+		if _, err := rand.Read(buf); err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		tok := hex.EncodeToString(buf)
+		if err := ss.SetVPSProbeToken(tok); err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		jsonObj(c, map[string]any{"token": tok}, nil)
+	case "set":
+		tok := strings.TrimSpace(req.Token)
+		if err := ss.SetVPSProbeToken(tok); err != nil {
+			jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+			return
+		}
+		jsonObj(c, map[string]any{"token": tok}, nil)
+	case "clear":
+		_ = ss.SetVPSProbeToken("")
+		jsonObj(c, map[string]any{"token": ""}, nil)
+	default:
+		tok, _ := ss.GetVPSProbeToken()
+		jsonObj(c, map[string]any{"token": tok}, nil)
+	}
+}
+
+// VPSProbeReport 接收外部探针（家宽侧软路由）的上报。
+//
+// 这条路由注册在 session 组之外：探针没有登录态，只能靠 X-Probe-Token 认。
+// 上报成功这件事本身即证明「面板端口此刻可达」，因此判定的是
+// 「管理面可达的前提下业务端口通不通」，见 service/vpsprobe.go 的说明。
+func (a *InboundController) VPSProbeReport(c *gin.Context) {
+	tok := c.GetHeader("X-Probe-Token")
+	if tok == "" {
+		tok = c.Query("token")
+	}
+	if !service.VPSProbeTokenMatch(tok) {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "msg": "probe token rejected"})
+		return
+	}
+	var r service.VPSProbeReport
+	if err := c.ShouldBindJSON(&r); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "msg": err.Error()})
+		return
+	}
+	if len(r.Ports) > 64 {
+		r.Ports = r.Ports[:64]
+	}
+	st, changed := service.RecordVPSProbe(&r)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"obj": gin.H{
+			"status":  st.Status,
+			"changed": changed,
+			"open":    st.OpenPorts,
+			"total":   st.TotalPorts,
+			"serverAt": time.Now().Unix(),
+		},
+	})
+}
+
 // auditInbounds 对全部入站做体检（启用/监听/防火墙/REALITY 公钥/链接字段/subId/运行时配置/偷站目标）。
 // probeState 返回各节点最近一次「真实可用」实测结果 + 外部多点实测延迟。
 func (a *InboundController) probeState(c *gin.Context) {
@@ -723,6 +911,28 @@ func (a *InboundController) auditFix(c *gin.Context) {
 func (a *InboundController) syncFirewall(c *gin.Context) {
 	result, err := a.inboundService.SyncFirewallPorts()
 	jsonObj(c, result, err)
+}
+
+// firewallCleanupPlan 体检 ufw 里的失效放行规则，只读不改。
+// 返回 auto（本面板自己加的，可安全删）与 needReview（无本面板标记，需人工确认）两组。
+func (a *InboundController) firewallCleanupPlan(c *gin.Context) {
+	plan, err := a.inboundService.FirewallCleanupPlan()
+	jsonObj(c, plan, err)
+}
+
+// firewallCleanupApply 执行清理。不传 specs 表示清理全部 auto 项。
+// 服务端会重跑一次体检再删，不信任前端传来的清单。
+func (a *InboundController) firewallCleanupApply(c *gin.Context) {
+	var req struct {
+		Specs []string `json:"specs" form:"specs"`
+	}
+	_ = c.ShouldBind(&req)
+	deleted, failed, err := a.inboundService.FirewallCleanupApply(req.Specs)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "somethingWentWrong"), err)
+		return
+	}
+	jsonObj(c, map[string]any{"deleted": deleted, "failed": failed}, nil)
 }
 
 // applyTrafficReset 把流量重置策略批量套用到所有入站。

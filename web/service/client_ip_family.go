@@ -102,10 +102,16 @@ func (s *InboundService) GetClientsIPFamily() (map[string]ClientIPFamily, error)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	sem := make(chan struct{}, 4)
+	// 先收集待查项：range 迭代与子 goroutine 写 result 不能并发，
+	// 否则触发 "concurrent map iteration and map write" 直接 fatal。
+	type item struct{ email, ip string }
+	var items []item
 	for email, fam := range result {
-		if fam.LastIP == "" {
-			continue
+		if fam.LastIP != "" {
+			items = append(items, item{email, fam.LastIP})
 		}
+	}
+	for _, it := range items {
 		wg.Add(1)
 		go func(email, ip string) {
 			defer wg.Done()
@@ -130,7 +136,7 @@ func (s *InboundService) GetClientsIPFamily() (map[string]ClientIPFamily, error)
 			}
 			result[email] = f
 			mu.Unlock()
-		}(email, fam.LastIP)
+		}(it.email, it.ip)
 	}
 	wg.Wait()
 	return result, nil
