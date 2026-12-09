@@ -18,6 +18,14 @@
     { "check": "入站页体检", "settle": 1000 },
     { "eval": "(() => { const e=document.querySelector('.last-online-short'); e.scrollIntoView({block:'center'}); return true; })()", "label": "滚动到在线列" },
     { "wait": 600, "label": "等滚动稳定" },
-    { "shot": "01-online-column.png", "label": "截图留证" }
+    { "shot": "01-online-column.png", "label": "截图留证" },
+    { "eval": "(() => { const t=[...document.querySelectorAll('button')].map(b=>b.innerText.trim()); return {audit:t.includes('入站体检'), vps:t.includes('VPS 配置'), ops:t.includes('通用操作')}; })()", "label": "断言 12-07 新增工具条入口都在" },
+    { "eval": "(() => { const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='入站体检'); if(!b) return 'NO_BTN'; b.click(); return 'CLICKED'; })()", "label": "打开入站体检弹窗" },
+    { "wait": 1200, "label": "等弹窗渲染" },
+    { "eval": "(() => [...document.querySelectorAll('.ant-modal-title')].map(e=>e.textContent.trim()))()", "label": "读取弹窗标题" },
+    { "expect": "入站体检", "label": "断言弹窗标题为入站体检" },
+    { "eval": "(() => { const b=[...document.querySelectorAll('.ant-modal-close')]; if(!b.length) return 'NO_CLOSE'; b[b.length-1].click(); return 'CLOSED'; })()", "label": "关掉弹窗" },
+    { "wait": 600, "label": "等关闭动画" },
+    { "shot": "02-inbounds-toolbar.png", "label": "截图 12-07 工具条" }
   ]
 }

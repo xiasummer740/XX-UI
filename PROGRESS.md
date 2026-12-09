@@ -19,20 +19,21 @@
 | `install.sh` / `update.sh` | 部署脚本 |
 | `隧道运维备忘.md` · `节点链接-新IP.txt` | 运维主文档（9 章）· IP 直连备用链接（写死 `179.255.144.221`） |
 
-## 2. 当前断点（2026-12-09 21:30）｜本地 `d00bce64` 已提交但**未推送、未部署**，线上仍是 12-05 版
+## 2. 当前断点（2026-12-09 21:45）｜已推送 `6201b256`、已部署上线（md5 `74bcc0ad…`），e2e 25/25 全过
 
-**三处版本不一致（2026-12-09 实测）**
+**三处已对齐（12-09 21:32 实测）**
 
 | 位置 | 版本 | 硬证据 |
 |---|---|---|
-| 本地 HEAD | `d00bce64`（12-07 18:39，把 11-14 起三周积压改动一次性入库） | `git log -1` |
-| 本地编译产物 | md5 `78379773035662f2348cf3424fcb31ac`，66,965,666 B | `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"` 后算 md5 |
-| 线上 `/usr/local/x-ui/x-ui` | md5 `adf7357712e7f6030ebb5e77e79196f3`，构建于 `2026-12-05 23:37:59` | `md5sum` + `stat -c %y`；`x-ui`=active、`panel=200` |
-| 远端 `origin/main` | `a60fb603`（本地 ahead 1） | `git log -1 origin/main` |
+| 本地 HEAD = `origin/main` | `6201b256` | 推送 `a60fb603..6201b256 main -> main`；`git status -sb` 无 ahead |
+| 本地编译产物 | md5 `74bcc0ad0fc6baf875db2c9ff1dd5c50`，66,965,666 B | `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"` |
+| 线上 `/usr/local/x-ui/x-ui` | **同一个 md5**，部署于 `2026-12-09 21:31:51` | 脚本输出 `md5=74bcc0ad…`、`version=2.82.1`、`active=active`、`panel=200` |
 
-→ **12-07 那批功能现在用户一个都用不上**：VPS 探针上报/状态/令牌（`POST /panel/api/inbounds/vpsProbe`、`vpsProbeStatus`、`vpsProbeToken`）、全局可达性探测（12 国 check-host，`globalProbe`）、防火墙清理 plan/apply（后端已就绪，面板按钮 #34 只差前端入口）、面板自检 `selfCheck`、UDP 监听统计、Clash 订阅分组改造（`自动` url-test + `PROXY` + `GEOIP,CN,DIRECT`）、hy2 端口跳跃（`ports`+`hop-interval`）、订单 `LineCount`/`AllowBt` 字段、BufPay 验签 4 条单测。
+**坑（这次踩到）**：Go 把 commit hash 编进二进制，**md5 随提交变、不随代码变** —— 比对只能用同一 commit 的产物（本次先算出 `78379773…` 白比了一轮）。
 
-**`d00bce64` 自证（12-09 复跑）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿 —— `database/model` ok 0.341s、`sub` ok 0.401s、`web/job` ok 12.149s、`web/service` ok 11.362s，**fail 0**。前端 e2e 仍停在 12-05 的 17/17，12-07 的前端改动（`inbounds.html` +1169 行）**无验收证据**。
+**部署（12-09 21:31，脚本 `/root/deploy-x-ui-20261209.sh`）**：先备份再重启 —— `backup=x-ui-20261209-213151`（旧 md5 `adf73577…`）、`dbbak=XX-UI.db-20261209-213151`（82,100,224 B）；新功能 grep 全中：`vpsProbeStatus`=4、`firewallCleanupPlan`=3、`globalProbe`=31、`GEOIP,CN,DIRECT`=1、`lineCount`=2；`x-ui`(1720127)+`xray`(1720134) 双进程、443/39760/38185/2053/2096 全在监听。
+
+**自证 + 验收（12-09）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿（`database/model` 0.341s、`sub` 0.401s、`web/job` 12.149s、`web/service` 11.362s，**fail 0**）；本机库副本实例（`XUI_DB_FOLDER=.e2e-tmp/db`、22000 端口）跑 `e2e.plan.json` **25/25 全过**：原 17 步验在线列常显 `11-29 16:09`，新增 8 步验 12-07 工具条 `入站体检`/`VPS 配置`/`通用操作` 都在、`入站体检` 弹窗能开能关（截图 `e2e-shots/01-online-column.png`、`02-inbounds-toolbar.png`）。控制台 3 条错误已定位：2 条是浏览器扩展通道断开（与页面无关），1 条 `/favicon.ico` = **404**（首页本无 `rel="icon"`，不影响功能）。
 
 **12-05 及之前（已上线，线上仍在跑）**
 
@@ -84,9 +85,9 @@
 
 ## 下次从哪接着做
 
-**接续点 2026-12-09 21:30。** 本地 `d00bce64` 已通过 build/vet/test 三项自证；`.gitignore` 已补（1.7 GB 残留不再进 `git status`）；提交与部署状态看本节顶部那张表。
+**接续点 2026-12-09 21:45。** `6201b256` 已推送、已部署、e2e 25/25，**无半成品**；`.gitignore` 已补（1.7 GB 残留不再进 `git status`）；开工先跑下面这条。
 
-**开工先验 30 秒**（部署后期望：`active` / 两个 md5 相等 / `200` / 9 条 2053 白名单 / 新增功能 grep 命中）：
+**开工先验 30 秒**（期望：`active` / 线上 md5 = 本地 `74bcc0ad…` / `200` / 9 条 2053 白名单 / `vpsProbeStatus` 命中）：
 
 ```bash
 ssh -i C:/Users/Administrator/.ssh/dmit_vps.pem -p 12222 root@192.168.100.1 \
@@ -110,10 +111,10 @@ go build ./...; go run ./tmp_tplcheck                 # 须出 templates ok
 $env:GOOS='linux'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-s -w" -o .deploy/x-ui-linux-amd64 .
 $S='C:\Users\Administrator\.ssh\dmit_vps.pem'
-scp -i $S -P 12222 .deploy/x-ui-linux-amd64 root@192.168.100.1:/root/x-ui-new-20261130
-ssh -i $S -p 12222 root@192.168.100.1 'sh /root/deploy-x-ui-20261130.sh'
+scp -i $S -P 12222 .deploy/x-ui-linux-amd64 root@192.168.100.1:/root/x-ui-new-20261209
+ssh -i $S -p 12222 root@192.168.100.1 'sh /root/deploy-x-ui-20261209.sh'
 ```
 
 **面板 API 登录**：口令在私有凭证仓库 `credentials-vault`，**明文不进本文件**（`~/.git-hooks` 的 pre-push 会拦，12-09 已被拦过一次）。做法：把登录表单存本机 `/root/.xui-login.txt`（两个字段：`username` 与密码），`curl -s -k -c /tmp/ck.txt -X POST 'https://127.0.0.1:2053/dmus/login' --data @/root/.xui-login.txt`，之后带 `-b /tmp/ck.txt` 调 `/dmus/panel/api/...`。
 
-**已知遗留**：① `ab e2e` 不可用（`_ai-browser` 已不在），前端验收改用「重建 exe + 线上 grep」。② 本地 TEST-HY(id 22) `del/22` 返 200 删不掉（#23）。③ `192.129.210.52` xray `exit status 255` —— 用户说不需要，别再提。
+**已知遗留**：① `e2e.plan.json` 里的 `eval` 步骤 xnowopen 引擎不支持，**请直接加 `--engine playwright`**（不加也会自动回退，只是慢一轮）。② 本机预览实例必须带 `XUI_DB_FOLDER=db`、`XUI_BIN_FOLDER=bin`、`XUI_LOG_FOLDER=log` 在 `.e2e-tmp` 下启动，否则默认抢 2053（被 SSH 隧道占着会 bind 失败）。③ 本地 TEST-HY(id 22) `del/22` 返 200 删不掉（#23）。④ `192.129.210.52` xray `exit status 255` —— 用户说不需要，别再提。
