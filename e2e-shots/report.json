@@ -1,0 +1,124 @@
+{
+  "at": "2026-12-09T13:47:22.107Z",
+  "plan": "XX-UI · 在线列常显上次在线时间（免悬停）",
+  "engine": "playwright",
+  "durationSec": 9.7,
+  "passed": 25,
+  "failed": 0,
+  "steps": [
+    {
+      "name": "第1步 打开 /",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "第2步 取值",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "第3步 等待 800ms",
+      "ok": true
+    },
+    {
+      "name": "第4步 打开 /panel/inbounds",
+      "ok": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "第5步 等待 2500ms",
+      "ok": true
+    },
+    {
+      "name": "第6步 取值",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "第7步 取值",
+      "ok": true,
+      "detail": "\"CLICKED\""
+    },
+    {
+      "name": "第8步 等待 1500ms",
+      "ok": true
+    },
+    {
+      "name": "第9步 取值",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "第10步 取值",
+      "ok": true,
+      "detail": "[\"11-29 16:09\"]"
+    },
+    {
+      "name": "第11步 等 .last-online-short 出现",
+      "ok": true
+    },
+    {
+      "name": "第12步 取值",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "第13步 断言出现「11-29 16:09」",
+      "ok": true
+    },
+    {
+      "name": "第14步 入站页体检（等页面稳定）",
+      "ok": true
+    },
+    {
+      "name": "第15步 取值",
+      "ok": true,
+      "detail": "true"
+    },
+    {
+      "name": "第16步 等待 600ms",
+      "ok": true
+    },
+    {
+      "name": "第17步 截图 01-online-column.png",
+      "ok": true
+    },
+    {
+      "name": "第18步 取值",
+      "ok": true,
+      "detail": "\"ALL_OK\""
+    },
+    {
+      "name": "第19步 取值",
+      "ok": true,
+      "detail": "\"CLICKED\""
+    },
+    {
+      "name": "第20步 等待 1200ms",
+      "ok": true
+    },
+    {
+      "name": "第21步 取值",
+      "ok": true,
+      "detail": "[\"入站体检\"]"
+    },
+    {
+      "name": "第22步 断言出现「入站体检」",
+      "ok": true
+    },
+    {
+      "name": "第23步 取值",
+      "ok": true,
+      "detail": "\"CLOSED\""
+    },
+    {
+      "name": "第24步 等待 600ms",
+      "ok": true
+    },
+    {
+      "name": "第25步 截图 02-inbounds-toolbar.png",
+      "ok": true
+    }
+  ],
+  "consoleErrors": []
+}

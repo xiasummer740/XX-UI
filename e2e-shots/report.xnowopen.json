@@ -1,0 +1,90 @@
+{
+  "at": "2026-12-09T13:34:47.910Z",
+  "plan": "XX-UI · 在线列常显上次在线时间（免悬停）",
+  "engine": "xnowopen",
+  "durationSec": 10.1,
+  "passed": 8,
+  "failed": 9,
+  "steps": [
+    {
+      "name": "第1步 打开 /",
+      "ok": true,
+      "detail": "HTTP null"
+    },
+    {
+      "name": "第2步 失败：{\"eval\":\"fetch('/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第3步 等待 800ms",
+      "ok": true
+    },
+    {
+      "name": "第4步 打开 /panel/inbounds",
+      "ok": true,
+      "detail": "HTTP null"
+    },
+    {
+      "name": "第5步 等待 2500ms",
+      "ok": true
+    },
+    {
+      "name": "第6步 失败：{\"eval\":\"(() => document.querySelectorAll('.ant-table-row-expand-icon').length)()\",\"label\":\"探测展开图标数量",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第7步 失败：{\"eval\":\"(() => { const e=document.querySelector('.ant-table-row-expand-icon'); if(!e) return 'NO_IC",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第8步 等待 1500ms",
+      "ok": true
+    },
+    {
+      "name": "第9步 失败：{\"eval\":\"(() => document.querySelectorAll('.last-online-short').length)()\",\"label\":\"统计常显时间元素数量\"}",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第10步 失败：{\"eval\":\"(() => [...document.querySelectorAll('.last-online-short')].map(e=>e.textContent.trim()))()",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第11步 失败：{\"waitFor\":\".last-online-short\",\"label\":\"断言常显时间元素已渲染（不悬停即出现）\"}",
+      "ok": false,
+      "detail": "xnowopen 不认 CSS 选择器，只认页面文本——请把 waitFor 改成 expect"
+    },
+    {
+      "name": "第12步 失败：{\"eval\":\"(() => { const e=document.querySelector('.last-online-short'); const r=e.getBoundingClientR",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第13步 失败：{\"expect\":\"11-29 16:09\",\"label\":\"断言显示 11-29 16:09\"}",
+      "ok": false,
+      "detail": "页面里没有「11-29 16:09」（正文 41 字）"
+    },
+    {
+      "name": "第14步 入站页体检（等页面稳定）",
+      "ok": true
+    },
+    {
+      "name": "第15步 失败：{\"eval\":\"(() => { const e=document.querySelector('.last-online-short'); e.scrollIntoView({block:'cen",
+      "ok": false,
+      "detail": "xnowopen 不提供任意 JS 求值（安全设计）——这类步骤请用 --engine playwright"
+    },
+    {
+      "name": "第16步 等待 600ms",
+      "ok": true
+    },
+    {
+      "name": "第17步 截图 01-online-column.png",
+      "ok": true
+    }
+  ],
+  "consoleErrors": []
+}

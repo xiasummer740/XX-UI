@@ -57,14 +57,14 @@ xray-linux-64.zip
 # Ignore local backups
 *.bak-*
 
-# ==== 本地工作残留（2026-12-09 补，合计约 1.7 GB，勿提交）====
+# ==== 本地工作残留（2026-12-09 补）====
+# 原则：只挡大二进制与缓存；工具脚本、部署脚本、验收报告必须入库
 .snapshot/
-.deploy/
 .e2e-tmp/
 .tmp-evidence/
-e2e-shots/
 e2e-shots.pw/
-tmp_preview/
+e2e-shots/*
+!e2e-shots/report*.json
 tmp/
 build/
 _screen*.png
@@ -72,3 +72,8 @@ x-ui.linux
 .dsh-switchman/
 .check-code-rules-ignore
 dsh-send.mjs
+# .deploy 只忽略二进制，部署脚本 *.sh 入库（PROGRESS 里唯一可复现的部署步骤）
+.deploy/*.exe
+.deploy/x-ui-linux-amd64
+# tmp_preview 整体不入库：53 个脚本里 8 个带明文口令/探针令牌（root/root、b901f3e3…）
+tmp_preview/

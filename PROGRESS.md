@@ -33,25 +33,25 @@
 
 **部署（12-09 21:31，脚本 `/root/deploy-x-ui-20261209.sh`）**：先备份再重启 —— `backup=x-ui-20261209-213151`（旧 md5 `adf73577…`）、`dbbak=XX-UI.db-20261209-213151`（82,100,224 B）；新功能 grep 全中：`vpsProbeStatus`=4、`firewallCleanupPlan`=3、`globalProbe`=31、`GEOIP,CN,DIRECT`=1、`lineCount`=2；`x-ui`(1720127)+`xray`(1720134) 双进程、443/39760/38185/2053/2096 全在监听。
 
-**自证 + 验收（12-09）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿（`database/model` 0.341s、`sub` 0.401s、`web/job` 12.149s、`web/service` 11.362s，**fail 0**）；本机库副本实例（`XUI_DB_FOLDER=.e2e-tmp/db`、22000 端口）跑 `e2e.plan.json` **25/25 全过**：原 17 步验在线列常显 `11-29 16:09`，新增 8 步验 12-07 工具条 `入站体检`/`VPS 配置`/`通用操作` 都在、`入站体检` 弹窗能开能关（截图 `e2e-shots/01-online-column.png`、`02-inbounds-toolbar.png`）。控制台 3 条错误已定位：2 条是浏览器扩展通道断开（与页面无关），1 条 `/favicon.ico` = **404**（首页本无 `rel="icon"`，不影响功能）。
+**自证 + 验收（12-09）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿（`database/model` 0.341s、`sub` 0.401s、`web/job` 12.149s、`web/service` 11.362s，**fail 0**）；本机库副本实例（`XUI_DB_FOLDER=.e2e-tmp/db`、22000 端口）跑 `e2e.plan.json` **25/25 全过**：原 17 步验在线列常显 `11-29 16:09`，新增 8 步验 12-07 工具条 `入站体检`/`VPS 配置`/`通用操作` 都在、`入站体检` 弹窗能开能关（截图 `e2e-shots/01-online-column.png`、`02-inbounds-toolbar.png`）。控制台：playwright 轮 **0 条错误**；xnowopen 轮那 3 条已定位（2 条扩展通道断开 + 1 条 `/favicon.ico` **404**，首页本无 `rel="icon"`，不影响功能）。
 
 **12-05 及之前（已上线，线上仍在跑）**
 
 | 交付 | 线上硬证据 |
 |---|---|
-| 入站列表「在线」列常显上次在线时间（原来要悬停才弹浮层） | `web/html/component/aClientTable.html:35-52` 改 `a-popover`→`a-tooltip` + 常显 `span.last-online-short`；`web/html/inbounds.html:2033` 列宽 32→78、`:3575` 新增 `formatLastOnlineShort()`；本机 e2e **17/17 全过**（`e2e.plan.json`、`e2e-shots/01-online-column.png`）；线上 md5 `3d838a2233ba7161be67b6b74217ba06`，`grep -ac last-online-short`=1、`formatLastOnlineShort`=3、`panel/inbounds`=200 |
+| 入站列表「在线」列常显上次在线时间（原来要悬停才弹浮层） | `web/html/component/aClientTable.html:35-52` 改 `a-popover`→`a-tooltip` + 常显 `span.last-online-short`；`web/html/inbounds.html:2034` 列宽 32→78、`:3577` 新增 `formatLastOnlineShort()`；本机 e2e **17/17 全过**（`e2e.plan.json`、`e2e-shots/01-online-column.png`）；线上 md5 `3d838a2233ba7161be67b6b74217ba06`，`grep -ac last-online-short`=1、`formatLastOnlineShort`=3、`panel/inbounds`=200 |
 | 12-04 四项（默认 `limitIp=2`、IP限制列、回环登录不推 TG、2053 锁 IP） | 仍在线上：`grep -ac "IP限制"`=1、2053 白名单 9 条、`panel_http=200` |
-| 探针告警 TG 推送默认关闭（老板 12-05 选 A） | `web/job/vps_probe_job.go:35-41` 加开关分支、`web/service/setting.go:658` 新增 `GetVPSProbeAlertEnabled()`（库无键即 false）；线上二进制 `grep -ac vpsProbeAlertEnable`=1；行为差分：把 `/etc/x-ui/vpsprobe.json` 的 `alerted` 清空、status 保持 `silent`、since 早超 180s → **等 75 秒（两个 job 周期）`alerted` 仍为空、日志零推送动作**（旧逻辑必推并写回 `alerted=silent`）；恢复办法 `insert settings vpsProbeAlertEnable=1` 后重启 |
+| 探针告警 TG 推送默认关闭（老板 12-05 选 A） | `web/job/vps_probe_job.go:36-40` 加开关分支、`web/service/setting.go:660` 新增 `GetVPSProbeAlertEnabled()`（库无键即 false）；线上二进制 `grep -ac vpsProbeAlertEnable`=1；行为差分：把 `/etc/x-ui/vpsprobe.json` 的 `alerted` 清空、status 保持 `silent`、since 早超 180s → **等 75 秒（两个 job 周期）`alerted` 仍为空、日志零推送动作**（旧逻辑必推并写回 `alerted=silent`）；恢复办法 `insert settings vpsProbeAlertEnable=1` 后重启 |
 
 **机制/坑（仍有效）**：`web/job/check_client_ip_job.go:426` 在 `DeviceLimit>0` 时按**全入站合并**计数、client 级 `limitIp` 被忽略，只有 `:470` 的 `DeviceLimit=0` 分支才回退每 client `limitIp` → 入站设备限制永远留 0，限额写 client `limitIp`；**坑**：面板「入站编辑」保存会按表单值整条覆盖 `device_limit`（#39）。
-**探针假警报（12-05 结论）**：面板 `vps_probe_job.go:28-44` 阈值 180s，而 VPS 上 `vpsprobe` 本就 inactive、crontab 无 probe → 探针没跑。老板选 A 关推送（`vpsProbeAlertEnable` 缺键即关）；恢复 = 写该键 + 重启 + 把家宽探针跑起来。`179.255.144.221` 是老板这台 Windows 走本 VPS 出口的 hairpin，客户端删 39760 节点即可（#38）。
+**探针假警报（12-05 结论）**：阈值 180s 是常量 `web/service/vpsprobe.go:52`（`defaultVPSProbeTimeout=180`），由 `web/job/vps_probe_job.go:30` 调 `CheckVPSProbeTimeout` 使用；而 VPS 上 `vpsprobe` 本就 inactive、crontab 无 probe → 探针没跑。老板选 A 关推送（`vpsProbeAlertEnable` 缺键即关）；恢复 = 写该键 + 重启 + 把家宽探针跑起来。`179.255.144.221` 是老板这台 Windows 走本 VPS 出口的 hairpin，客户端删 39760 节点即可（#38）。
 
 **产物与备份**
 
 | 类别 | 路径 |
 |---|---|
-| 源码/验收 | **12-05**：`web/html/component/aClientTable.html`、`web/html/inbounds.html:2033,3575`；快照 `.snapshot/20261205-230714/`、剧本 `e2e.plan.json`(17/17)、截图 `e2e-shots/01-online-column.png`。12-04：`web/assets/js/model/inbound.js:2108`、`web/html/modals/client_bulk_modal.html:196,256`、快照 `.snapshot/20261204-{020134,022715}/`、`e2e.ipcol.json`+`ab.e2e.json`(22/29) |
-| 线上二进制与备份 | `/usr/local/x-ui/x-ui` md5 `adf7357712e7f6030ebb5e77e79196f3`（12-05 23:37:57 上线，含在线列 + 探针开关，`panel=200`）；上一版 `3d838a22…`/`5aa75c83…` 在 `/root/x-ui-backup/x-ui-20261205-{232309,233432}`；库备份 `XX-UI.db-20261205-233757`（81.3 MB）、`/root/vpsprobe.json.bak-20261205` |
+| 源码/验收 | **12-05**：`web/html/component/aClientTable.html:35-52`、`web/html/inbounds.html:2034,3577`；快照 `.snapshot/20261205-230714/`、剧本 `e2e.plan.json`(17/17)、截图 `e2e-shots/01-online-column.png`。**12-09**：剧本扩到 25 步（新增 `e2e-shots/02-inbounds-toolbar.png`）、快照 `.snapshot/20261209-212603/`、部署脚本 `.deploy/deploy-x-ui-20261209.sh`。12-04：`web/assets/js/model/inbound.js:2108`、`web/html/modals/client_bulk_modal.html:196,256`、快照 `.snapshot/20261204-{020134,022715}/`、`e2e.ipcol.json`+`ab.e2e.json`(22/29) |
+| 线上二进制与备份 | 现役 md5 `74bcc0ad…`（12-09 21:31 部署，见本节顶部）；**12-05 那版 `adf73577…` 已下线**、备份为 `/root/x-ui-backup/x-ui-20261209-213151`，更早 `3d838a22…`/`5aa75c83…` 在 `/root/x-ui-backup/x-ui-20261205-{232309,233432}`；库备份 `XX-UI.db-20261209-213151`（82.1 MB）、`XX-UI.db-20261205-233757`（81.3 MB）、`/root/vpsprobe.json.bak-20261205` |
 
 **11-30 与 12-04 01:37–02:37 的完整过程、防火墙 5 道闸、ufw 正则坑、三轮改 2 明细** → 全原文在 `PROGRESS-archive/archived-2026-12-04.md`。
 
@@ -117,4 +117,4 @@ ssh -i $S -p 12222 root@192.168.100.1 'sh /root/deploy-x-ui-20261209.sh'
 
 **面板 API 登录**：口令在私有凭证仓库 `credentials-vault`，**明文不进本文件**（`~/.git-hooks` 的 pre-push 会拦，12-09 已被拦过一次）。做法：把登录表单存本机 `/root/.xui-login.txt`（两个字段：`username` 与密码），`curl -s -k -c /tmp/ck.txt -X POST 'https://127.0.0.1:2053/dmus/login' --data @/root/.xui-login.txt`，之后带 `-b /tmp/ck.txt` 调 `/dmus/panel/api/...`。
 
-**已知遗留**：① `e2e.plan.json` 里的 `eval` 步骤 xnowopen 引擎不支持，**请直接加 `--engine playwright`**（不加也会自动回退，只是慢一轮）。② 本机预览实例必须带 `XUI_DB_FOLDER=db`、`XUI_BIN_FOLDER=bin`、`XUI_LOG_FOLDER=log` 在 `.e2e-tmp` 下启动，否则默认抢 2053（被 SSH 隧道占着会 bind 失败）。③ 本地 TEST-HY(id 22) `del/22` 返 200 删不掉（#23）。④ `192.129.210.52` xray `exit status 255` —— 用户说不需要，别再提。
+**已知遗留**：① `e2e.plan.json` 里的 `eval` 步骤 xnowopen 引擎不支持 —— 它先落一份 `e2e-shots/report.xnowopen.json`（8 过 9 败，**别当结论**），再自动回退 playwright 重跑；直接加 `--engine playwright` 省一轮。② 本机预览实例必须带 `XUI_DB_FOLDER=db`、`XUI_BIN_FOLDER=bin`、`XUI_LOG_FOLDER=log` 在 `.e2e-tmp` 下启动，否则默认抢 2053（被 SSH 隧道占着会 bind 失败）。③ 本地 TEST-HY(id 22) `del/22` 返 200 删不掉（#23）。④ `192.129.210.52` xray `exit status 255` —— 用户说不需要，别再提。
