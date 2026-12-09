@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-09T14:03:28.928Z",
+  "at": "2026-12-09T14:08:24.293Z",
   "plan": "XX-UI · 在线列常显上次在线时间（免悬停）",
   "engine": "playwright",
-  "durationSec": 9.7,
+  "durationSec": 10.5,
   "passed": 25,
   "failed": 0,
   "steps": [
@@ -120,5 +120,9 @@
       "ok": true
     }
   ],
-  "consoleErrors": []
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "页面异常: Could not establish connection. Receiving end does not exist.",
+    "页面异常: Could not establish connection. Receiving end does not exist."
+  ]
 }
