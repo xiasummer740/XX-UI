@@ -33,9 +33,9 @@
 
 **部署（12-09 21:31，脚本 `/root/deploy-x-ui-20261209.sh`）**：先备份再重启 —— `backup=x-ui-20261209-213151`（旧 md5 `adf73577…`）、`dbbak=XX-UI.db-20261209-213151`（82,100,224 B）；新功能 grep 全中：`vpsProbeStatus`=4、`firewallCleanupPlan`=3、`globalProbe`=31、`GEOIP,CN,DIRECT`=1、`lineCount`=2；`x-ui`(1720127)+`xray`(1720134) 双进程、443/39760/38185/2053/2096 全在监听。
 
-**自证 + 验收（12-09）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿（`database/model` 0.341s、`sub` 0.401s、`web/job` 12.149s、`web/service` 11.362s，**fail 0**）；本机库副本实例（`XUI_DB_FOLDER=.e2e-tmp/db`、22000 端口）跑 `e2e.plan.json` **25/25 全过**：原 17 步验在线列常显 `11-29 16:09`，新增 8 步验 12-07 工具条 `入站体检`/`VPS 配置`/`通用操作` 都在、`入站体检` 弹窗能开能关（截图 `e2e-shots/01-online-column.png`、`02-inbounds-toolbar.png`）。控制台：playwright 轮 **0 条错误**；xnowopen 轮那 3 条已定位（2 条扩展通道断开 + 1 条 `/favicon.ico` **404**，首页本无 `rel="icon"`，不影响功能）。
+**自证 + 验收（12-09）**：`go build ./...`=0、`go vet ./...`=0、`go test ./... -count=1` 全绿（`database/model` 0.341s、`sub` 0.401s、`web/job` 12.149s、`web/service` 11.362s，**fail 0**）；本机库副本实例（`XUI_DB_FOLDER=.e2e-tmp/db`、22000 端口）跑 `e2e.plan.json` **25/25 全过**：原 17 步验在线列常显 `11-29 16:09`，新增 8 步验 12-07 工具条 `入站体检`/`VPS 配置`/`通用操作` 都在、`入站体检` 弹窗能开能关（截图 `e2e-shots/01-online-column.png`、`02-inbounds-toolbar.png`）。控制台：本轮 playwright **0 条错误**；早一轮曾有 3 条（2 条浏览器扩展通道断开 + 1 条 `/favicon.ico` **404**，首页本无 `rel="icon"`），与页面代码无关。
 
-**12-05 及之前（已上线，线上仍在跑）**
+**12-05 及之前交付的功能（现行二进制仍含这些改动）**
 
 | 交付 | 线上硬证据 |
 |---|---|

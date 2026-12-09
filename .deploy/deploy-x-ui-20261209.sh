@@ -11,8 +11,9 @@ TS=$(date +%Y%m%d-%H%M%S)
 BAK=/root/x-ui-backup/x-ui-$TS
 DBBAK=/root/x-ui-backup/XX-UI.db-$TS
 
-# 兜底：任何一步异常退出（set -e 杀掉）都要保证 x-ui 不是停着的状态
-trap '_rc=$?; if [ "$_rc" -ne 0 ]; then echo "!! 脚本异常退出 rc=$_rc，兜底拉起 x-ui"; systemctl start x-ui || true; sleep 4; echo "after-trap active=$(systemctl is-active x-ui)"; fi' EXIT
+# 兜底：只在「已经停过服务」之后才动作，避免人工停服时被脚本顺手拉起
+STOPPED=0
+trap '_rc=$?; if [ "$_rc" -ne 0 ]; then echo "!! 脚本异常退出 rc=$_rc"; if [ "$STOPPED" = "1" ]; then [ -s "$BAK" ] && cp -f "$BAK" "$BIN"; rm -f "$DB-wal" "$DB-shm"; fi; systemctl start x-ui || true; sleep 4; echo "after-trap active=$(systemctl is-active x-ui)"; fi' EXIT
 
 # 前置校验：新二进制与现有库都必须真实存在且非空，否则一步都别动
 [ -s "$NEW" ] || { echo "!! $NEW 不存在或为空，中止（未停机）"; exit 1; }
@@ -23,6 +24,7 @@ cp -a "$BIN" "$BAK"
 echo "backup=$BAK size=$(stat -c%s "$BAK") md5=$(md5sum "$BAK" | cut -d' ' -f1)"
 
 systemctl stop x-ui
+STOPPED=1
 sleep 1
 
 cp -a "$DB" "$DBBAK"
@@ -51,7 +53,7 @@ fi
 
 echo "active=$(systemctl is-active x-ui)"
 echo "panel=$PANEL"
-echo "version=$(/usr/local/x-ui/x-ui -v 2>&1 | head -1)"
+echo "version=$(/usr/local/x-ui/x-ui -v 2>&1 | head -1 || true)"
 echo "md5=$(md5sum $BIN | cut -d' ' -f1)"
 echo "--- 新功能特征（12-07 积压改动是否进二进制）---"
 echo "vpsProbeStatus=$(grep -ac 'vpsProbeStatus' $BIN)"
