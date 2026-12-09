@@ -78,4 +78,5 @@ dsh-send.mjs
 .deploy/x-ui-linux-amd64
 # tmp_preview 整体不入库：53 个脚本里 8 个带明文口令/探针令牌（root/root、b901f3e3…）
 tmp_preview/
-# 例外：.deploy 下的运维脚本要入库（上游 *.ps1 是全忽略）`n!.deploy/*.ps1
+# 例外：.deploy 下的运维脚本要入库（上游 *.ps1 是全忽略）
+!.deploy/*.ps1
