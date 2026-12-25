@@ -8,6 +8,29 @@ plain='\033[0m'
 
 cur_dir=$(pwd)
 
+# ─────────────────────────────────────────────
+# 一键模式：bash install.sh --quick   或   XUI_QUICK=1 bash install.sh
+# 全程不提问：用户名、密码、端口、访问路径自动生成；SSL 失败自动降级为自签证书
+# ─────────────────────────────────────────────
+XUI_QUICK_MODE=0
+for _xui_arg in "$@"; do
+    [[ "${_xui_arg}" == "--quick" ]] && XUI_QUICK_MODE=1
+done
+unset _xui_arg
+if [[ "${XUI_QUICK:-0}" == "1" ]]; then
+    XUI_QUICK_MODE=1
+fi
+XUI_QUICK_USER=""
+XUI_QUICK_PASS=""
+XUI_QUICK_PORT=""
+XUI_QUICK_PATH=""
+XUI_QUICK_HOST=""
+XUI_QUICK_SSL_NOTE=""
+if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+    # 一键模式下不让 tzdata 之类的包弹交互界面卡住安装
+    export DEBIAN_FRONTEND=noninteractive
+fi
+
 # 检查 git 是否安装（新 VPS 上经常没有 git）
 if ! command -v git &>/dev/null; then
     echo -e "${yellow}未检测到 git，正在安装...${plain}"
@@ -247,6 +270,41 @@ gen_random_string() {
     openssl rand -base64 $(( length * 2 )) \
         | tr -dc 'a-zA-Z0-9' \
         | head -c "$length"
+}
+
+# 一键模式用的强密码：大小写字母 + 数字 + 符号，默认 16 位
+_xui_rand_int() {
+    local max="$1"
+    local val=""
+    if command -v openssl &>/dev/null; then
+        val=$((16#$(openssl rand -hex 2)))
+    else
+        val=$(od -An -N2 -tu2 /dev/urandom | tr -d '[:space:]')
+    fi
+    echo $(( val % max ))
+}
+
+_xui_rand_char() {
+    local set="$1"
+    echo "${set:$(_xui_rand_int ${#set}):1}"
+}
+
+gen_strong_password() {
+    local length="${1:-16}"
+    local upper='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    local lower='abcdefghijklmnopqrstuvwxyz'
+    local digit='0123456789'
+    local symbol='!@#%^*_+-='
+    local all="${upper}${lower}${digit}${symbol}"
+    local pwd=""
+    pwd="$(_xui_rand_char "${upper}")$(_xui_rand_char "${lower}")$(_xui_rand_char "${digit}")$(_xui_rand_char "${symbol}")"
+    while [[ ${#pwd} -lt ${length} ]]; do
+        pwd="${pwd}$(_xui_rand_char "${all}")"
+    done
+    if command -v shuf &>/dev/null && command -v fold &>/dev/null; then
+        pwd=$(printf '%s' "${pwd}" | fold -w1 | shuf | tr -d '\n')
+    fi
+    printf '%s' "${pwd}"
 }
 
 install_acme() {
@@ -614,8 +672,12 @@ setup_ip_certificate() {
 
     # Choose port for HTTP-01 listener (default 80, prompt override)
     local WebPort=""
-    read -rp "请输入 ACME HTTP-01 验证端口（默认 80）: " WebPort
-    WebPort="${WebPort:-80}"
+    if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+        WebPort=80
+    else
+        read -rp "请输入 ACME HTTP-01 验证端口（默认 80）: " WebPort
+        WebPort="${WebPort:-80}"
+    fi
     if ! [[ "${WebPort}" =~ ^[0-9]+$ ]] || ((WebPort < 1 || WebPort > 65535)); then
         echo -e "${red}端口无效，将使用默认端口 80。${plain}"
         WebPort=80
@@ -629,6 +691,11 @@ setup_ip_certificate() {
     while true; do
         if is_port_in_use "${WebPort}"; then
             echo -e "${yellow}端口 ${WebPort} 已被占用。${plain}"
+
+            if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+                echo -e "${red}一键模式：端口 ${WebPort} 被占用，跳过 IP 证书。${plain}"
+                return 1
+            fi
 
             local alt_port=""
             read -rp "请输入 acme.sh 的另一个端口（留空取消）: " alt_port
@@ -1014,6 +1081,147 @@ ssl_cert_issue() {
     return 0
 }
 
+# ─────────────────────────────────────────────
+# 一键模式：先试 Let's Encrypt IP 证书，失败降级为自签证书，绝不中断安装
+# ─────────────────────────────────────────────
+setup_ssl_quick() {
+    local server_ip="$1"
+
+    XUI_QUICK_SSL_NOTE=""
+    SSL_HOST="${server_ip}"
+
+    if [[ -z "${server_ip}" ]]; then
+        echo -e "${yellow}未取到公网 IP，改用自签证书...${plain}"
+    elif ! is_ipv4 "${server_ip}"; then
+        echo -e "${yellow}未检测到 IPv4 地址，改用自签证书...${plain}"
+    elif is_port_in_use "80"; then
+        echo -e "${yellow}端口 80 不可用，跳过 IP 证书，改用自签证书...${plain}"
+    else
+        if [[ $release == "alpine" ]]; then
+            rc-service x-ui stop >/dev/null 2>&1
+        else
+            systemctl stop x-ui >/dev/null 2>&1
+        fi
+        if setup_ip_certificate "${server_ip}"; then
+            SSL_HOST="${server_ip}"
+            XUI_QUICK_SSL_NOTE="Let's Encrypt IP 证书（6 天有效期，自动续期）"
+            return 0
+        fi
+        echo -e "${yellow}IP 证书签发失败，改用自签证书...${plain}"
+    fi
+
+    if setup_self_signed_cert "${server_ip}"; then
+        XUI_QUICK_SSL_NOTE="自签证书，浏览器会警告一次，可在面板里后面再换"
+    else
+        XUI_QUICK_SSL_NOTE="未配置证书，面板可能只监听本机，请进面板手动配置"
+    fi
+    return 0
+}
+
+# 一键模式：给面板生成一张自签证书并写进设置
+setup_self_signed_cert() {
+    local host="$1"
+    [[ -z "${host}" ]] && host="127.0.0.1"
+
+    local certDir="/root/cert/self"
+    mkdir -p "${certDir}"
+
+    local san="IP:${host}"
+    if ! is_ipv4 "${host}"; then
+        san="DNS:${host}"
+    fi
+
+    cat > "${certDir}/openssl.cnf" << CNFEOF
+[req]
+distinguished_name = dn
+x509_extensions = v3_req
+prompt = no
+[dn]
+CN = ${host}
+[v3_req]
+subjectAltName = ${san}
+basicConstraints = CA:FALSE
+CNFEOF
+
+    if ! openssl req -x509 -nodes -newkey rsa:2048 -days 3650 -sha256 \
+        -keyout "${certDir}/privkey.pem" -out "${certDir}/fullchain.pem" \
+        -config "${certDir}/openssl.cnf" >/dev/null 2>&1; then
+        echo -e "${red}生成自签证书失败${plain}"
+        return 1
+    fi
+    chmod 600 "${certDir}/privkey.pem" 2>/dev/null
+    chmod 644 "${certDir}/fullchain.pem" 2>/dev/null
+
+    if ! ${xui_folder}/x-ui cert -webCert "${certDir}/fullchain.pem" -webCertKey "${certDir}/privkey.pem" >/dev/null 2>&1; then
+        echo -e "${yellow}警告：无法自动设置证书路径${plain}"
+        echo -e "  证书: ${certDir}/fullchain.pem"
+        echo -e "  密钥: ${certDir}/privkey.pem"
+        return 1
+    fi
+    echo -e "${green}已启用自签证书${plain}"
+    return 0
+}
+
+# 一键模式收尾：把面板真实设置读回来，供最后的方框使用
+quick_collect_result() {
+    local server_ip="$1"
+    local dump=""
+    dump=$(${xui_folder}/x-ui setting -show true 2>/dev/null)
+
+    local port=""
+    local path=""
+    port=$(printf '%s\n' "${dump}" | grep -E '(端口|port): *[0-9]+' | head -1 | awk -F': ' '{print $2}' | tr -d '[:space:]')
+    path=$(printf '%s\n' "${dump}" | grep -E '(访问路径|webBasePath):' | head -1 | awk -F': ' '{print $2}' | tr -d '[:space:]' | sed 's#^/##')
+
+    XUI_QUICK_PORT="${port}"
+    XUI_QUICK_PATH="${path}"
+    if [[ -n "${SSL_HOST}" ]]; then
+        XUI_QUICK_HOST="${SSL_HOST}"
+    elif [[ -n "${server_ip}" ]]; then
+        XUI_QUICK_HOST="${server_ip}"
+    fi
+    # 公网 IP 取不到时的兜底，避免打印出 https://:端口 这种空地址
+    if [[ -z "${XUI_QUICK_HOST}" ]]; then
+        XUI_QUICK_HOST=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')
+    fi
+    if [[ -z "${XUI_QUICK_HOST}" ]]; then
+        XUI_QUICK_HOST=$(hostname -I 2>/dev/null | awk '{print $1}')
+    fi
+    if [[ -z "${XUI_QUICK_HOST}" ]]; then
+        XUI_QUICK_HOST="<你的服务器IP>"
+    fi
+}
+
+# 一键模式：最后打印可直接复制的地址、用户名、密码
+print_quick_result() {
+    local host="${XUI_QUICK_HOST}"
+    local port="${XUI_QUICK_PORT}"
+    local path="${XUI_QUICK_PATH}"
+    local user="${XUI_QUICK_USER}"
+    local pass="${XUI_QUICK_PASS}"
+
+    [[ -z "${user}" ]] && user="保持原有（未修改）"
+    [[ -z "${pass}" ]] && pass="保持原有（未修改）"
+
+    local url="https://${host}:${port}"
+    if [[ "${host}" == *:*:* ]]; then
+        url="https://[${host}]:${port}"
+    fi
+    if [[ -n "${path}" ]]; then
+        url="${url}/${path}"
+    fi
+
+    echo ""
+    echo -e "${green}┌───────────────────────────────────────────────────────┐${plain}"
+    echo -e "${green}│${plain}  面板地址: ${url}"
+    echo -e "${green}│${plain}  用户名:   ${user}"
+    echo -e "${green}│${plain}  密码:     ${pass}"
+    echo -e "${green}└───────────────────────────────────────────────────────┘${plain}"
+    if [[ -n "${XUI_QUICK_SSL_NOTE}" ]]; then
+        echo -e "${yellow}证书：${XUI_QUICK_SSL_NOTE}${plain}"
+    fi
+}
+
 # Reusable interactive SSL setup (domain or IP)
 # Sets global `SSL_HOST` to the chosen domain/IP for Access URL usage
 prompt_and_setup_ssl() {
@@ -1022,6 +1230,11 @@ prompt_and_setup_ssl() {
     local server_ip="$3"
 
     local ssl_choice=""
+
+    if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+        setup_ssl_quick "${server_ip}"
+        return 0
+    fi
 
     echo -e "${yellow}请选择 SSL 证书设置方式:${plain}"
     echo -e "${green}1.${plain} Let's Encrypt 域名证书（90天有效期，自动续期）"
@@ -1181,6 +1394,16 @@ config_after_install() {
             local config_username=""
             local config_password=""
             
+            if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+                config_username="admin"
+                config_password=$(gen_strong_password 16)
+                local config_port=$(shuf -i 1024-62000 -n 1)
+                config_webBasePath=$(gen_random_string 18)
+                XUI_QUICK_USER="${config_username}"
+                XUI_QUICK_PASS="${config_password}"
+                echo -e "${yellow}一键模式：已自动生成面板端口 ${config_port}${plain}"
+                echo -e "${yellow}已生成随机访问路径: ${config_webBasePath}${plain}"
+            else
             read -rp "请设置面板用户名（默认 admin）: " config_username
             config_username=${config_username:-admin}
             read -rp "请设置面板密码（默认 admin）: " config_password
@@ -1200,6 +1423,7 @@ config_after_install() {
             else
                 echo -e "${yellow}面板访问路径: ${config_webBasePath}${plain}"
             fi
+            fi
             
             ${xui_folder}/x-ui setting -username "${config_username}" -password "${config_password}" -port "${config_port}" -webBasePath "${config_webBasePath}"
 
@@ -1217,7 +1441,7 @@ config_after_install() {
             prompt_and_setup_ssl "${config_port}" "${config_webBasePath}" "${server_ip}"
 
             # 如果 SSL 签发成功且是域名，询问是否生成 nginx 反代配置
-            if command -v nginx &>/dev/null && [[ -n "${SSL_HOST}" ]] && [[ ! "${SSL_HOST}" =~ ^[0-9.]+$ ]] && [[ ! "${SSL_HOST}" =~ ^[0-9a-fA-F:]+$ ]]; then
+            if [[ ${XUI_QUICK_MODE} -eq 0 ]] && command -v nginx &>/dev/null && [[ -n "${SSL_HOST}" ]] && [[ ! "${SSL_HOST}" =~ ^[0-9.]+$ ]] && [[ ! "${SSL_HOST}" =~ ^[0-9a-fA-F:]+$ ]]; then
                 echo ""
                 echo -e "${green}═══════════════════════════════════════════${plain}"
                 echo -e "${green}        nginx 反代配置（可选）           ${plain}"
@@ -1298,6 +1522,10 @@ config_after_install() {
         fi
     fi
     
+    if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+        quick_collect_result "${server_ip}"
+    fi
+
     ${xui_folder}/x-ui migrate
 }
 
@@ -1507,8 +1735,14 @@ install_x-ui() {
     echo -e "└───────────────────────────────────────────────────────┘"
     echo -e ""
     echo -e "${green}输入 x-ui 查看管理菜单页面${plain}"
+    if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+        print_quick_result
+    fi
 }
 
 echo -e "${green}正在运行...${plain}"
 install_base
+if [[ "${1}" == "--quick" ]]; then
+    shift
+fi
 install_x-ui $1
