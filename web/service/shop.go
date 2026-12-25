@@ -980,21 +980,6 @@ func (s *ShopService) RevokeOrder(id int, adminId int64) (*model.Order, error) {
 	return order, nil
 }
 
-// humanBytes 把字节数变成 12.3GB 这样的可读文本。
-func humanBytes(n int64) string {
-	if n <= 0 {
-		return "0GB"
-	}
-	switch {
-	case n >= bytesPerGB:
-		return fmt.Sprintf("%.1fGB", float64(n)/float64(bytesPerGB))
-	case n >= 1024*1024:
-		return fmt.Sprintf("%.1fMB", float64(n)/float64(1024*1024))
-	default:
-		return fmt.Sprintf("%dB", n)
-	}
-}
-
 // ---- BufPay 自动到账 ----
 
 // GetPayMode 返回收款模式：manual（人工确认）/ auto（BufPay 自动到账）。
