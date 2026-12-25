@@ -153,20 +153,20 @@ type AllSetting struct {
 	SubGuardBlockMin int  `json:"subGuardBlockMin" form:"subGuardBlockMin"` // 违规 IP 封禁分钟数
 
 	// 流量商店：朋友在 Telegram 里自助下单
-	ShopEnable         bool   `json:"shopEnable" form:"shopEnable"`                 // 总开关
-	ShopPlans          string `json:"shopPlans" form:"shopPlans"`                   // 套餐/价格 JSON
-	ShopPayNote        string `json:"shopPayNote" form:"shopPayNote"`               // 付款说明
-	ShopQrUrl          string `json:"shopQrUrl" form:"shopQrUrl"`                   // 微信收款码图片
-	ShopQrUrl2         string `json:"shopQrUrl2" form:"shopQrUrl2"`                 // 支付宝收款码图片
-	ShopPayMode        string `json:"shopPayMode" form:"shopPayMode"`               // manual=人工确认 / auto=BufPay 自动到账
-	ShopBufAid         string `json:"shopBufAid" form:"shopBufAid"`                 // BufPay 应用 aid
-	ShopBufSecret      string `json:"shopBufSecret" form:"shopBufSecret"`           // BufPay 应用 secret
+	ShopEnable    bool   `json:"shopEnable" form:"shopEnable"`       // 总开关
+	ShopPlans     string `json:"shopPlans" form:"shopPlans"`         // 套餐/价格 JSON
+	ShopPayNote   string `json:"shopPayNote" form:"shopPayNote"`     // 付款说明
+	ShopQrUrl     string `json:"shopQrUrl" form:"shopQrUrl"`         // 微信收款码图片
+	ShopQrUrl2    string `json:"shopQrUrl2" form:"shopQrUrl2"`       // 支付宝收款码图片
+	ShopPayMode   string `json:"shopPayMode" form:"shopPayMode"`     // manual=人工确认 / auto=BufPay 自动到账
+	ShopBufAid    string `json:"shopBufAid" form:"shopBufAid"`       // BufPay 应用 aid
+	ShopBufSecret string `json:"shopBufSecret" form:"shopBufSecret"` // BufPay 应用 secret
 	// 支付通道：bufpay=第三方聚合（默认）/ selfpay=自建第四方收款
-	ShopPayProvider string `json:"shopPayProvider" form:"shopPayProvider"`
-	ShopSelfPayApi  string `json:"shopSelfPayApi" form:"shopSelfPayApi"`   // 自建网关地址，例如 http://127.0.0.1:8088
-	ShopSelfPayPid  string `json:"shopSelfPayPid" form:"shopSelfPayPid"`   // 网关商户号
-	ShopSelfPayKey  string `json:"shopSelfPayKey" form:"shopSelfPayKey"`   // 网关密钥
-	ShopSelfPayWay  string `json:"shopSelfPayWay" form:"shopSelfPayWay"`   // alipay / wxpay
+	ShopPayProvider    string `json:"shopPayProvider" form:"shopPayProvider"`
+	ShopSelfPayApi     string `json:"shopSelfPayApi" form:"shopSelfPayApi"`         // 自建网关地址，例如 http://127.0.0.1:8088
+	ShopSelfPayPid     string `json:"shopSelfPayPid" form:"shopSelfPayPid"`         // 网关商户号
+	ShopSelfPayKey     string `json:"shopSelfPayKey" form:"shopSelfPayKey"`         // 网关密钥
+	ShopSelfPayWay     string `json:"shopSelfPayWay" form:"shopSelfPayWay"`         // alipay / wxpay
 	ShopNotifyHTTPPort int    `json:"shopNotifyHTTPPort" form:"shopNotifyHTTPPort"` // 回调兜底端口（默认 80，0=关闭）
 	ShopInboundId      int    `json:"shopInboundId" form:"shopInboundId"`           // 开通时投放到哪个入站（旧字段，单线路）
 	ShopInboundIds     []int  `json:"shopInboundIds" form:"shopInboundIds"`         // 投放的入站列表（多线路）；为空时回退到 shopInboundId

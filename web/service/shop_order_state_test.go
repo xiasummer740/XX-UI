@@ -101,7 +101,7 @@ func TestClientHasOrderTag(t *testing.T) {
 		orderId int
 		want    bool
 	}{
-		{shopClientComment(7, "", 1001), 7, true},   // 本单标记
+		{shopClientComment(7, "", 1001), 7, true}, // 本单标记
 		{shopClientComment(7, "@abc", 1001), 7, true},
 		{shopClientComment(77, "", 1001), 7, false}, // #77 不能被 #7 命中
 		{shopClientComment(17, "", 1001), 7, false},

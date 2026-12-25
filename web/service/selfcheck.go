@@ -33,13 +33,13 @@ type SelfCheckEgress struct {
 
 // SelfCheckResult 是面板自主诊断的汇总。
 type SelfCheckResult struct {
-	Host        string            `json:"host"`
-	Ports       []SelfCheckPort   `json:"ports"`
-	HomeSrc     string            `json:"homeSrc"`
-	HomeAlive   bool              `json:"homeAlive"`   // VPS ping 家宽公网 IP，通=家宽在线
-	HomePingMs  float64           `json:"homePingMs"`  // 家宽 ping 平均延迟
-	HomePingLoss float64          `json:"homePingLoss"`
-	EgressCN    []SelfCheckEgress `json:"egressCn"`
+	Host         string            `json:"host"`
+	Ports        []SelfCheckPort   `json:"ports"`
+	HomeSrc      string            `json:"homeSrc"`
+	HomeAlive    bool              `json:"homeAlive"`  // VPS ping 家宽公网 IP，通=家宽在线
+	HomePingMs   float64           `json:"homePingMs"` // 家宽 ping 平均延迟
+	HomePingLoss float64           `json:"homePingLoss"`
+	EgressCN     []SelfCheckEgress `json:"egressCn"`
 }
 
 // RunSelfCheck 跑一次面板自主诊断。任何单项失败都不影响整体返回。

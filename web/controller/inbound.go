@@ -857,10 +857,10 @@ func (a *InboundController) VPSProbeReport(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"obj": gin.H{
-			"status":  st.Status,
-			"changed": changed,
-			"open":    st.OpenPorts,
-			"total":   st.TotalPorts,
+			"status":   st.Status,
+			"changed":  changed,
+			"open":     st.OpenPorts,
+			"total":    st.TotalPorts,
 			"serverAt": time.Now().Unix(),
 		},
 	})
