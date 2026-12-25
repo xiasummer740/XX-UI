@@ -63,7 +63,7 @@ _curl() {
     local retry_count=0
 
     if ! command -v curl &>/dev/null; then
-        echo "Error: curl not found" >&2
+        echo "错误：未找到 curl" >&2
         return 1
     fi
 
