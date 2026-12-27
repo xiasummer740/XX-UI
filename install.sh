@@ -1193,6 +1193,84 @@ quick_collect_result() {
 }
 
 # 一键模式：最后打印可直接复制的地址、用户名、密码
+# ── 网络性能调优：开 BBR + 放大 TCP 窗口 + 提升文件句柄 ──
+# 作用是在 VPS 带宽上限之内把吞吐拉满：跨境高延迟/丢包链路开 BBR 提升最明显，
+# 大窗口改善长肥管道（BDP 大）的单连接速度，句柄数避免高并发时打满默认 1024。
+# 写入独立文件 /etc/sysctl.d/99-xx-ui-tune.conf，不污染 /etc/sysctl.conf。
+# 还原：rm -f /etc/sysctl.d/99-xx-ui-tune.conf && sysctl --system
+tune_network() {
+    TUNE_CC="unknown"
+    TUNE_QDISC="unknown"
+    TUNE_BUF="0"
+
+    if ! command -v sysctl >/dev/null 2>&1 || [[ ! -d /proc/sys/net ]]; then
+        return 0
+    fi
+
+    # 加载 BBR 模块；内核 < 4.9 或 OpenVZ 老内核会失败，自动降级到 cubic
+    modprobe tcp_bbr 2>/dev/null || true
+
+    local avail cc qdisc
+    avail=$(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null || echo "")
+    cc="cubic"
+    [[ "${avail}" == *bbr* ]] && cc="bbr"
+    qdisc="fq"
+    [[ "${cc}" == "cubic" ]] && qdisc="fq_codel"
+
+    # 缓冲区按内存分档，避免小内存机器被大窗口拖到 OOM
+    local mem_mb max_buf
+    mem_mb=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1024)
+    [[ -z "${mem_mb}" || "${mem_mb}" -lt 128 ]] && mem_mb=512
+    if   [[ ${mem_mb} -ge 4096 ]]; then max_buf=67108864
+    elif [[ ${mem_mb} -ge 1024 ]]; then max_buf=33554432
+    else                                max_buf=16777216
+    fi
+
+    local conf="/etc/sysctl.d/99-xx-ui-tune.conf"
+    if [[ -d /etc/sysctl.d ]]; then
+        cat > "${conf}" <<EOF
+# XX-UI 网络调优（${cc} + ${qdisc}），安装时自动生成
+# 还原：rm -f ${conf} && sysctl --system
+net.core.default_qdisc = ${qdisc}
+net.ipv4.tcp_congestion_control = ${cc}
+net.core.rmem_max = ${max_buf}
+net.core.wmem_max = ${max_buf}
+net.ipv4.tcp_rmem = 4096 87380 ${max_buf}
+net.ipv4.tcp_wmem = 4096 65536 ${max_buf}
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_notsent_lowat = 131072
+net.core.somaxconn = 8192
+net.ipv4.tcp_max_syn_backlog = 8192
+fs.file-max = 1048576
+EOF
+        sysctl --system >/dev/null 2>&1 || sysctl -p "${conf}" >/dev/null 2>&1 || true
+    fi
+
+    # 进程句柄数：xray 高并发下默认 1024 会打满，表现为连接被拒
+    if [[ -f /etc/security/limits.conf ]] && ! grep -q '99-xx-ui-tune' /etc/security/limits.conf; then
+        {
+            echo "# 99-xx-ui-tune"
+            echo "* soft nofile 1048576"
+            echo "* hard nofile 1048576"
+            echo "root soft nofile 1048576"
+            echo "root hard nofile 1048576"
+        } >> /etc/security/limits.conf
+    fi
+
+    # systemd 服务的 fd 上限（Alpine/OpenRC 没有 systemctl，跳过）
+    if command -v systemctl >/dev/null 2>&1 && [[ -f /etc/systemd/system/x-ui.service ]]; then
+        mkdir -p /etc/systemd/system/x-ui.service.d
+        printf '[Service]\nLimitNOFILE=1048576\n' > /etc/systemd/system/x-ui.service.d/limits.conf
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+
+    TUNE_CC=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo unknown)
+    TUNE_QDISC=$(sysctl -n net.core.default_qdisc 2>/dev/null || echo unknown)
+    TUNE_BUF="${max_buf}"
+}
+
 print_quick_result() {
     local host="${XUI_QUICK_HOST}"
     local port="${XUI_QUICK_PORT}"
@@ -1219,6 +1297,9 @@ print_quick_result() {
     echo -e "${green}└───────────────────────────────────────────────────────┘${plain}"
     if [[ -n "${XUI_QUICK_SSL_NOTE}" ]]; then
         echo -e "${yellow}证书：${XUI_QUICK_SSL_NOTE}${plain}"
+    fi
+    if [[ -n "${TUNE_CC}" && "${TUNE_CC}" != "unknown" ]]; then
+        echo -e "${green}网络调优：拥塞算法 ${TUNE_CC} / 队列 ${TUNE_QDISC} / 最大缓冲 $((TUNE_BUF / 1048576))MB${plain}"
     fi
 }
 
@@ -1736,6 +1817,7 @@ install_x-ui() {
     echo -e ""
     echo -e "${green}输入 x-ui 查看管理菜单页面${plain}"
     if [[ ${XUI_QUICK_MODE} -eq 1 ]]; then
+        tune_network
         print_quick_result
     fi
 }

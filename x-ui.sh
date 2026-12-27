@@ -544,69 +544,109 @@ bbr_menu() {
 }
 
 disable_bbr() {
+    local conf="/etc/sysctl.d/99-xx-ui-tune.conf"
+    local legacy="/etc/sysctl.d/99-bbr-x-ui.conf"
 
-    if [[ $(sysctl -n net.ipv4.tcp_congestion_control) != "bbr" ]] || [[ ! $(sysctl -n net.core.default_qdisc) =~ ^(fq|cake)$ ]]; then
+    if [[ $(sysctl -n net.ipv4.tcp_congestion_control) != "bbr" ]] && [[ ! -f "${conf}" ]] && [[ ! -f "${legacy}" ]]; then
         echo -e "${yellow}当前未启用 BBR。${plain}"
         before_show_menu
         return 0
     fi
 
-    if [ -f "/etc/sysctl.d/99-bbr-x-ui.conf" ]; then
-        old_settings=$(head -1 /etc/sysctl.d/99-bbr-x-ui.conf | tr -d '#')
-        sysctl -w net.core.default_qdisc="${old_settings%:*}"
-        sysctl -w net.ipv4.tcp_congestion_control="${old_settings#*:}"
-        rm /etc/sysctl.d/99-bbr-x-ui.conf
-        sysctl --system
-    else
-        # Replace BBR with CUBIC configurations
-        if [ -f "/etc/sysctl.conf" ]; then
-            sed -i 's/net.core.default_qdisc=fq/net.core.default_qdisc=pfifo_fast/' /etc/sysctl.conf
-            sed -i 's/net.ipv4.tcp_congestion_control=bbr/net.ipv4.tcp_congestion_control=cubic/' /etc/sysctl.conf
-            sysctl -p
-        fi
+    rm -f "${conf}" "${legacy}"
+
+    if [ -f "/etc/sysctl.conf" ]; then
+        sed -i 's/^net.core.default_qdisc/# &/'          /etc/sysctl.conf
+        sed -i 's/^net.ipv4.tcp_congestion_control/# &/' /etc/sysctl.conf
     fi
 
+    sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
+    sysctl -w net.core.default_qdisc=fq_codel        >/dev/null 2>&1 || true
+    sysctl --system >/dev/null 2>&1 || true
+
     if [[ $(sysctl -n net.ipv4.tcp_congestion_control) != "bbr" ]]; then
-        echo -e "${green}已将 BBR 替换为 CUBIC。${plain}"
+        echo -e "${green}已将 BBR 替换为 CUBIC，缓冲区与句柄调优一并撤销。${plain}"
     else
         echo -e "${red}替换 BBR 为 CUBIC 失败，请检查系统配置。${plain}"
     fi
 }
 
 enable_bbr() {
-    if [[ $(sysctl -n net.ipv4.tcp_congestion_control) == "bbr" ]] && [[ $(sysctl -n net.core.default_qdisc) =~ ^(fq|cake)$ ]]; then
-        echo -e "${green}BBR 已启用！${plain}"
-        before_show_menu
-        return 0
+    modprobe tcp_bbr 2>/dev/null || true
+
+    local avail cc qdisc
+    avail=$(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null || echo "")
+    cc="bbr"
+    [[ "${avail}" == *bbr* ]] || cc="cubic"
+    qdisc="fq"
+    [[ "${cc}" == "cubic" ]] && qdisc="fq_codel"
+
+    if [[ "${cc}" != "bbr" ]]; then
+        echo -e "${yellow}当前内核不支持 BBR（需 4.9+ 且非 OpenVZ 旧内核），继续用 CUBIC。${plain}"
     fi
 
-    # Enable BBR
-    if [ -d "/etc/sysctl.d/" ]; then
+    # 缓冲区按内存分档，避免小内存机器被大窗口拖到 OOM
+    local mem_mb max_buf
+    mem_mb=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1024)
+    [[ -z "${mem_mb}" || "${mem_mb}" -lt 128 ]] && mem_mb=512
+    if   [[ ${mem_mb} -ge 4096 ]]; then max_buf=67108864
+    elif [[ ${mem_mb} -ge 1024 ]]; then max_buf=33554432
+    else                                max_buf=16777216
+    fi
+
+    local conf="/etc/sysctl.d/99-xx-ui-tune.conf"
+    rm -f /etc/sysctl.d/99-bbr-x-ui.conf
+
+    cat > "${conf}" <<EOF
+# XX-UI 网络调优（${cc} + ${qdisc}）
+# 还原：x-ui 菜单选「关闭 BBR」，或 rm -f ${conf} && sysctl --system
+net.core.default_qdisc = ${qdisc}
+net.ipv4.tcp_congestion_control = ${cc}
+net.core.rmem_max = ${max_buf}
+net.core.wmem_max = ${max_buf}
+net.ipv4.tcp_rmem = 4096 87380 ${max_buf}
+net.ipv4.tcp_wmem = 4096 65536 ${max_buf}
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_notsent_lowat = 131072
+net.core.somaxconn = 8192
+net.ipv4.tcp_max_syn_backlog = 8192
+fs.file-max = 1048576
+EOF
+
+    # 屏蔽 /etc/sysctl.conf 里的旧值，否则可能覆盖本文件
+    if [ -f "/etc/sysctl.conf" ]; then
+        sed -i 's/^net.core.default_qdisc/# &/'          /etc/sysctl.conf
+        sed -i 's/^net.ipv4.tcp_congestion_control/# &/' /etc/sysctl.conf
+    fi
+    sysctl --system >/dev/null 2>&1 || true
+
+    # 进程句柄数：高并发下默认 1024 会打满
+    if [[ -f /etc/security/limits.conf ]] && ! grep -q '99-xx-ui-tune' /etc/security/limits.conf; then
         {
-            echo "#$(sysctl -n net.core.default_qdisc):$(sysctl -n net.ipv4.tcp_congestion_control)"
-            echo "net.core.default_qdisc = fq"
-            echo "net.ipv4.tcp_congestion_control = bbr"
-        } > "/etc/sysctl.d/99-bbr-x-ui.conf"
-        if [ -f "/etc/sysctl.conf" ]; then
-            # Backup old settings from sysctl.conf, if any
-            sed -i 's/^net.core.default_qdisc/# &/'          /etc/sysctl.conf
-            sed -i 's/^net.ipv4.tcp_congestion_control/# &/' /etc/sysctl.conf
-        fi
-        sysctl --system
-    else
-        sed -i '/net.core.default_qdisc/d' /etc/sysctl.conf
-        sed -i '/net.ipv4.tcp_congestion_control/d' /etc/sysctl.conf
-        echo "net.core.default_qdisc=fq" | tee -a /etc/sysctl.conf
-        echo "net.ipv4.tcp_congestion_control=bbr" | tee -a /etc/sysctl.conf
-        sysctl -p
+            echo "# 99-xx-ui-tune"
+            echo "* soft nofile 1048576"
+            echo "* hard nofile 1048576"
+            echo "root soft nofile 1048576"
+            echo "root hard nofile 1048576"
+        } >> /etc/security/limits.conf
     fi
 
-    # Verify that BBR is enabled
+    if command -v systemctl >/dev/null 2>&1 && [[ -f /etc/systemd/system/x-ui.service ]]; then
+        mkdir -p /etc/systemd/system/x-ui.service.d
+        printf '[Service]\nLimitNOFILE=1048576\n' > /etc/systemd/system/x-ui.service.d/limits.conf
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+
     if [[ $(sysctl -n net.ipv4.tcp_congestion_control) == "bbr" ]]; then
-        echo -e "${green}BBR 启用成功。${plain}"
+        echo -e "${green}BBR 启用成功，最大收发缓冲 $((max_buf / 1048576))MB，文件句柄 1048576。${plain}"
+    elif [[ "${cc}" == "cubic" ]]; then
+        echo -e "${green}当前内核无 BBR，已启用 CUBIC + 大缓冲调优。${plain}"
     else
         echo -e "${red}启用 BBR 失败，请检查系统配置。${plain}"
     fi
+    echo -e "${yellow}※ 调优只在你的 VPS 带宽上限内提升吞吐，跨境外网加速不等于无限带宽。${plain}"
 }
 
 update_shell() {
