@@ -1,190 +1,59 @@
-[English](/README.md) | [中文](/README.zh_CN.md)
+# XX-UI
 
-<p align="center">
-  <img alt="XX-UI" src="https://free.picui.cn/free/2026/05/03/69f74c4806e31.png" width="800">
-</p>
+[English](README.en.md)
 
-<h1 align="center">XX-UI — Lightweight Multi-Protocol Proxy Management Panel</h1>
-
-<p align="center">
-  <b>Deeply customized and optimized from XX-UI — more beautiful, easier to use, more stable</b>
-</p>
-
-<p align="center">
-  <a href="#-features">✨ Features</a> •
-  <a href="#-quick-installation">🚀 Install</a> •
-  <a href="#-management-commands">📖 Commands</a> •
-  <a href="#-first-steps">🎯 Get Started</a> •
-  <a href="#-faq">❓ FAQ</a>
-</p>
+轻量级多协议代理管理面板，浏览器里点几下就能开节点（VLESS / VMess / Trojan / Shadowsocks / Hysteria2 等），带流量统计、到期管理、一键更新。
 
 ---
 
-## ✨ Features
+## 安装（1 分钟）
 
-| Feature | Description |
-|---------|-------------|
-| 🎨 **Beautiful UI** | Light blue-purple flowing gradient background + glassmorphism cards |
-| 📦 **Multiple Protocols** | VLESS, VMess, Trojan, Shadowsocks, Hysteria2, WireGuard and more |
-| 🌐 **Multi-User** | Supports multiple inbounds, clients, traffic stats, and expiration management |
-| 🔗 **Chain Proxy** | Supports SOCKS5, HTTP(S), Shadowsocks, Trojan, VLESS, VMess, Hysteria2 — 7 proxy protocols, auto-parses configs from paste |
-| ⚡ **Batch Generate** | VLESS+Reality, VMess+TCP, Shadowsocks, Trojan+TCP/WS, VLESS+WS/gRPC/TCP+TLS — 9 combos in one click |
-| 🔄 **One-Click Update** | Update panel and Xray-core online |
-| � **Real-Time Monitor** | CPU, memory, traffic, online connections at a glance |
-| 🌍 **Multi-Language** | English, Chinese, Persian, Arabic and more |
-| �🔒 **Security** | TOTP two-factor authentication, SSL certificate support |
-| 💾 **Auto Backup** | Telegram backup, local backup support |
-| 📱 **Responsive** | Works perfectly on both desktop and mobile |
-
----
-
-## 🚀 Quick Installation
-
-### System Requirements
-
-| Item | Requirement |
-|------|-------------|
-| OS | Ubuntu 20.04+ / Debian 11+ / CentOS 8+ |
-| Architecture | x86_64 (amd64), ARM64, ARMv7 |
-| RAM | ≥ 512MB |
-| Disk | ≥ 1GB free space |
-| User | **Must run as root** |
-
-### One-Line Install
-
-Copy and paste this command into your server's terminal:
+在服务器上以 root 运行，一条命令，全程不用管：
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/XiaSummer740/XX-UI/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/xiasummer740/XX-UI/main/install.sh) --quick
 ```
 
-> 💡 The installation is fully automatic. After completion, the panel's address, port, username, and password will be displayed — **please save them!**
+装完终端会打出一个方框，抄下三行：**面板地址 / 用户名 / 密码**。
 
-### Access the Panel
-
-Open your browser and visit:
-```
-http://your-server-ip:panel-port
-```
+> 系统要求：Ubuntu 20.04+ / Debian 11+ / CentOS 8+（Alma、Rocky、Fedora、Alpine、Arch 也行），内存 ≥512 MB，能访问 GitHub。**不需要域名。**
 
 ---
 
-## 📖 Management Commands
+## 装完怎么用
 
-After installation, use the `x-ui` command to manage the panel:
-
-| Command | Function | When to Use |
-|---------|----------|-------------|
-| `x-ui` | Show management menu | Not sure what command to use |
-| `x-ui start` | Start the panel | Panel is not running |
-| `x-ui stop` | Stop the panel | Need to do maintenance |
-| `x-ui restart` | Restart the panel | After config changes |
-| `x-ui status` | Check panel status | Check if panel is running |
-| `x-ui enable` | Enable auto-start | Want panel to start on boot |
-| `x-ui disable` | Disable auto-start | No longer need auto-start |
-| `x-ui log` | View logs | Troubleshooting issues |
-| `x-ui update` | Update panel | Upgrade to latest version |
-| `x-ui install` | Reinstall panel | Panel is corrupted |
-
-> 💡 If you get `x-ui: command not found`, run `source ~/.bashrc` first.
+1. 浏览器打开终端给的那个地址（形如 `https://1.2.3.4:54321/随机路径`）
+2. 用终端给的账号密码登录
+3. 点左边「入站列表」→ 右上角「添加入站」→ 选协议、填端口 → 保存
+4. 找到这个入站，点「分享」，把链接导入 v2rayN / Shadowrocket / Clash
 
 ---
 
-## 🎯 First Steps
-
-### Step 1: Login
-
-1. Open the address shown after installation in your browser
-2. Enter username and password (default: `admin` / `admin`)
-3. ⚠️ **Change the default password immediately after first login!**
-
-### Step 2: Add an Inbound
-
-1. Click "**Inbounds**" in the left menu
-2. Click "**Add Inbound**" at the top right
-3. Fill in the configuration:
-   - **Protocol**: Select VLESS, VMess, Trojan, etc.
-   - **Port**: Choose an unused port (e.g., 443, 8080, 8443)
-   - **Clients**: Add clients with email and traffic limit
-4. Click "**Add**" to save
-
-### Step 3: Connect Clients
-
-1. Find your inbound in the list
-2. Click "**View Config**" or "**Share**"
-3. Copy the config link and import it into v2rayN, Shadowrocket, Clash, etc.
-
----
-
-## ❓ FAQ
-
-<details>
-<summary><b>❔ Can't access the panel after installation?</b></summary>
-
-1. Check if panel is running: `x-ui status`
-2. Check firewall:
-   ```bash
-   # Ubuntu/Debian
-   ufw allow panel-port
-   # CentOS/RHEL
-   firewall-cmd --permanent --add-port=panel-port/tcp && firewall-cmd --reload
-   ```
-3. Cloud providers (AWS, Alibaba Cloud, etc.) need to open the port in security group
-</details>
-
-<details>
-<summary><b>❔ Forgot the panel password?</b></summary>
-
-Run this to reset:
-```bash
-x-ui reset
-```
-Password will be reset to `admin`
-</details>
-
-<details>
-<summary><b>❔ How to update the panel?</b></summary>
+## 常用命令
 
 ```bash
-x-ui update
+x-ui            # 打开管理菜单（启动、停止、重启、重置密码、证书、防火墙、IP 限制都在里面）
+x-ui update     # 更新面板到最新版
 ```
-Or one-command install:
+
+终端菜单脚本如果还是英文，拉一次就行：
+
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/XiaSummer740/XX-UI/main/install.sh)
+curl -fsSL -o /usr/bin/x-ui https://raw.githubusercontent.com/xiasummer740/XX-UI/main/x-ui.sh && chmod +x /usr/bin/x-ui
 ```
-</details>
-
-<details>
-<summary><b>❔ How to configure SSL?</b></summary>
-
-Go to Panel Settings → Certificate Config:
-- **Auto**: Use Let's Encrypt (requires domain pointing to your server)
-- **Manual**: Upload certificate files
-</details>
 
 ---
 
-## ⚠️ Disclaimer
+## 常见问题
 
-- This project is for personal learning and research only
-- Do not use it for any illegal purposes
-- Use at your own risk
+**浏览器打不开面板** — 去服务器商后台的安全组放行面板端口（阿里云、腾讯云、AWS 都要单独开）；再 `x-ui status` 看面板是否在跑。
 
----
+**忘记密码** — 运行 `x-ui`，菜单选 `6. 重置用户名和密码`。
 
-## ⭐ Support
-
-If this project helps you, please give it a Star ⭐!
+**80 端口被占用** — 不影响安装，脚本会自动改用自签证书，浏览器点「继续访问」即可；想要正式证书就把 80 端口腾出来重装。
 
 ---
 
-## 📄 License
+## 许可证
 
 [GPL V3](LICENSE)
-
----
-
-## 🔗 Links
-
-- **GitHub**: https://github.com/xiasummer740/XX-UI
-- **Issues**: [Report a problem](https://github.com/xiasummer740/XX-UI/issues)
